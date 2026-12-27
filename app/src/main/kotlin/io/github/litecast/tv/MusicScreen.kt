@@ -246,10 +246,10 @@ internal fun MusicContent(
                 Sleeve(art, minOf(width * .306f, height * .59f), brightness)
                 Spacer(Modifier.weight(1f))
                 if (carLine == null) Box(Modifier.width(width * .397f)) { TrackCredits(track, width, compact = false) }
-                // Credits stay level with the top of the cover, so the length of a line never moves them.
-                else Column(Modifier.width(width * .397f).height(minOf(width * .306f, height * .59f))) {
-                    TrackCredits(track, width, compact = true)
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) { CarLine(carLine, width) }
+                // The line is centred on the cover; credits sit apart at the top, so neither moves the other.
+                else Box(Modifier.width(width * .397f).fillMaxHeight()) {
+                    Box(Modifier.align(Alignment.TopStart)) { TrackCredits(track, width, compact = true) }
+                    Box(Modifier.align(Alignment.CenterStart)) { CarLine(carLine, width) }
                 }
             }
         }
@@ -277,25 +277,25 @@ internal fun MusicContent(
     }
 }
 
-/** Font size as a fraction of the screen width, and the lines allowed at that size. */
-private val titleSteps = listOf(.048f to 2, .040f to 3, .034f to 4, .028f to 5)
+/** One size for every car lyric, as a fraction of the screen width, and its lines. Smaller only if that is not enough. */
+private val carLineSteps = listOf(.034f to 5, .028f to 6)
 
 private fun titleStyle(width: Dp, fraction: Float): TextStyle {
     val size = (width.value * fraction).sp
     return Tv.Title.copy(fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Normal)
 }
 
-/** The single line a sender with car Bluetooth lyrics (QQ Music and others) provides. Steps down until a long sentence fits. */
+/** The single line a sender with car Bluetooth lyrics (QQ Music and others) provides. */
 @Composable
 private fun CarLine(title: String, width: Dp) {
     val measurer = rememberTextMeasurer()
     BoxWithConstraints {
         val available = constraints.maxWidth
         val (fraction, lines) = remember(title, width, available, measurer) {
-            titleSteps.firstOrNull { (fraction, lines) ->
+            carLineSteps.firstOrNull { (fraction, lines) ->
                 !measurer.measure(title, titleStyle(width, fraction), maxLines = lines,
                     constraints = Constraints(maxWidth = available)).hasVisualOverflow
-            } ?: titleSteps.last()
+            } ?: carLineSteps.last()
         }
         Text(title, style = titleStyle(width, fraction), maxLines = lines, overflow = TextOverflow.Ellipsis)
     }

@@ -72,10 +72,15 @@ class MusicPageTest {
         compose.setContent {
             LiteCastTheme { MusicContent(TrackInfo(title = "夏夜晚风", artist = "歌手"), 0, 200_000, true, "AirPlay", carLine = line) }
         }
-        fun place() = compose.onNodeWithText("夏夜晚风").fetchSemanticsNode().boundsInRoot
+        fun bounds(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+        fun place() = bounds("夏夜晚风")
         val place = place()
+        val middle = bounds("短句").center.y
+        val size = layout("短句").layoutInput.style.fontSize
         compose.runOnIdle { line = english }
         assertEquals(place, place())
+        assertEquals(size, layout(english).layoutInput.style.fontSize)
+        assertEquals(middle, bounds(english).center.y, 1f)
         assertTrue(compose.onNodeWithText(english).fetchSemanticsNode().boundsInRoot.top >= place.bottom)
     }
 
