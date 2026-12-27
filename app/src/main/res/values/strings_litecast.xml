@@ -118,13 +118,13 @@
     <string name="lc_network_lan">LAN connected</string>
     <string name="lc_network_unavailable">Network disconnected</string>
     <string name="lc_setting_online_lyrics">Match lyrics online</string>
-    <string name="lc_setting_online_lyrics_desc">Look up public lyrics by song title. Only track information is sent. Only one of this and Delay sound can be on.</string>
-    <string name="lc_setting_sync_music">Delay sound to match phone lyrics</string>
-    <string name="lc_setting_sync_music_desc">Only one of this and Match lyrics online can be on. Uses the phone\'s lyrics and holds the sound back about 2 seconds to match; pausing, skipping and seeking also take about 2 seconds</string>
+    <string name="lc_setting_online_lyrics_desc">Look up public lyrics by song title. Only track information is sent. Can\'t be on together with Match phone lyrics</string>
+    <string name="lc_setting_sync_music">Match phone lyrics with sound delayed</string>
+    <string name="lc_setting_sync_music_desc">Delays sound about 2 seconds to match the phone\'s lyrics; pausing, skipping and seeking are also about 2 seconds slower. Can\'t be on together with Match lyrics online</string>
     <string name="lc_music_dlna">DLNA audio</string>
     <string name="lc_control_pause">Pause</string>
     <string name="lc_control_play">Play</string>
-    <string name="lc_control_hint">Only one can be on. With Delay sound, pausing takes about 2 seconds</string>
+    <string name="lc_control_hint">Only one can be on. Matching phone lyrics makes pausing about 2 seconds slower</string>
     <string name="lc_music_playing">Playing</string>
     <string name="lc_music_paused">Paused</string>
     <string name="lc_music_progress">Playback progress</string>
