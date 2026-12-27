@@ -95,9 +95,13 @@ internal fun MusicControls(
                 Modifier.focusRequester(first), onPlayPause)
             RoundButton(TvSymbols.Next, stringResource(R.string.lc_cd_next), 64, unit, onClick = onNext)
         }
-        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = unit * 92), Arrangement.spacedBy(unit * 20)) {
-            Switch(stringResource(R.string.lc_setting_online_lyrics), onlineLyrics, unit, onClick = onToggleLyrics)
-            Switch(stringResource(R.string.lc_setting_sync_music), delaySound, unit, onClick = onToggleDelay)
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = unit * 72), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(horizontalArrangement = Arrangement.spacedBy(unit * 20)) {
+                Switch(stringResource(R.string.lc_setting_online_lyrics), onlineLyrics, unit, onClick = onToggleLyrics)
+                Switch(stringResource(R.string.lc_setting_sync_music), delaySound, unit, onClick = onToggleDelay)
+            }
+            Spacer(Modifier.height(unit * 10))
+            Text(stringResource(R.string.lc_control_hint), style = Tv.Caption.copy(color = Tv.TextSecondary, fontSize = (unit.value * 13).sp))
         }
     }
 }

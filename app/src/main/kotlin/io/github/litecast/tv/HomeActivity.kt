@@ -661,7 +661,7 @@ internal fun SettingsContent(
                         toggleableState = ToggleableState(ui.onlineLyrics)
                     }, onClick = onToggleLyrics)
                 SettingRow(stringResource(R.string.lc_setting_sync_music),
-                    stringResource(if (ui.syncMusic) R.string.lc_setting_sync_music_on else R.string.lc_setting_sync_music_off),
+                    stringResource(R.string.lc_setting_sync_music_desc),
                     flag(ui.syncMusic), ui.syncMusic, onClick = onToggleSyncMusic)
                 SettingRow(stringResource(R.string.lc_setting_boot), stringResource(R.string.lc_setting_boot_desc), flag(ui.boot), ui.boot, onClick = onToggleBoot)
                 val keepAliveOn = ui.keepAliveMinutes > 0
