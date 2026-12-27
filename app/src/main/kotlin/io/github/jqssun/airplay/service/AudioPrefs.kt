@@ -5,6 +5,7 @@ import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.renderer.AudioConfig
+import io.github.litecast.lyrics.ONLINE_LYRICS_PREF
 import kotlinx.coroutines.flow.Flow
 
 fun readAudioConfig(p: SharedPreferences) = AudioConfig(
@@ -16,7 +17,8 @@ fun readAudioConfig(p: SharedPreferences) = AudioConfig(
     realtimePriority = p[Prefs.KEY_PRIORITY],
     lowLatency = p[Prefs.LOW_LATENCY],
     benchmarkLog = p[Prefs.BENCHMARK_LOG],
-    syncMusic = p[Prefs.SYNC_MUSIC],
+    // LiteCast: only the phone's own lyrics need the delay; the choice is kept for when they are used
+    syncMusic = p[Prefs.SYNC_MUSIC] && !p.getBoolean(ONLINE_LYRICS_PREF, true),
 )
 
 fun SharedPreferences.audioConfigFlow(): Flow<AudioConfig> = observe(::readAudioConfig)

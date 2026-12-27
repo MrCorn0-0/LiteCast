@@ -52,10 +52,9 @@ internal fun MusicKeys(content: @Composable BoxScope.(open: Boolean, close: () -
     LaunchedEffect(open) { if (!open) page.requestFocus() }
 }
 
-/** [onlineShown]: the lyrics on screen already follow the TV, so there is nothing for the delay to fix. */
 @Composable
 internal fun MusicControls(
-    playing: Boolean, onlineLyrics: Boolean, onlineShown: Boolean, delaySound: Boolean,
+    playing: Boolean, onlineLyrics: Boolean, delaySound: Boolean,
     onPrevious: () -> Unit, onPlayPause: () -> Unit, onNext: () -> Unit,
     onToggleLyrics: () -> Unit, onToggleDelay: () -> Unit, onClose: () -> Unit,
 ) {
@@ -82,9 +81,9 @@ internal fun MusicControls(
         }
         Row(Modifier.align(Alignment.BottomCenter).padding(bottom = unit * 92), Arrangement.spacedBy(unit * 20)) {
             Switch(stringResource(R.string.lc_setting_online_lyrics), onlineLyrics, unit, onClick = onToggleLyrics)
-            // Once on it can always be turned off again.
+            // The delay is for the phone's lyrics, so it has no effect while online lyrics are on.
             Switch(stringResource(R.string.lc_setting_sync_music), delaySound, unit,
-                note = if (onlineShown && !delaySound) stringResource(R.string.lc_control_delay_unneeded) else null,
+                note = if (onlineLyrics) stringResource(R.string.lc_delay_unavailable) else null,
                 onClick = onToggleDelay)
         }
     }
@@ -124,6 +123,6 @@ private fun Switch(title: String, on: Boolean, unit: Dp, note: String? = null, o
             Spacer(Modifier.width(unit * 10))
         }
         Text(note ?: stringResource(if (on) R.string.lc_on else R.string.lc_off),
-            style = text.copy(color = if (on) Tv.TextPrimary else Tv.TextTertiary))
+            style = text.copy(color = if (on && note == null) Tv.TextPrimary else Tv.TextTertiary))
     }
 }

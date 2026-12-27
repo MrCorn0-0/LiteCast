@@ -57,6 +57,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -661,8 +662,12 @@ internal fun SettingsContent(
                         toggleableState = ToggleableState(ui.onlineLyrics)
                     }, onClick = onToggleLyrics)
                 SettingRow(stringResource(R.string.lc_setting_sync_music),
-                    stringResource(if (ui.syncMusic) R.string.lc_setting_sync_music_on else R.string.lc_setting_sync_music_off),
-                    flag(ui.syncMusic), ui.syncMusic, onClick = onToggleSyncMusic)
+                    stringResource(when {
+                        ui.onlineLyrics -> R.string.lc_delay_unavailable
+                        ui.syncMusic -> R.string.lc_setting_sync_music_on
+                        else -> R.string.lc_setting_sync_music_off
+                    }), if (ui.onlineLyrics) null else flag(ui.syncMusic), ui.syncMusic,
+                    modifier = Modifier.alpha(if (ui.onlineLyrics) .5f else 1f)) { if (!ui.onlineLyrics) onToggleSyncMusic() }
                 SettingRow(stringResource(R.string.lc_setting_boot), stringResource(R.string.lc_setting_boot_desc), flag(ui.boot), ui.boot, onClick = onToggleBoot)
                 val keepAliveOn = ui.keepAliveMinutes > 0
                 SettingRow(

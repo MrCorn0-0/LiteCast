@@ -124,7 +124,7 @@
     <string name="lc_music_dlna">DLNA 音频</string>
     <string name="lc_control_pause">暂停</string>
     <string name="lc_control_play">播放</string>
-    <string name="lc_control_delay_unneeded">联网歌词无需开启</string>
+    <string name="lc_delay_unavailable">关闭在线匹配歌词后可用</string>
     <string name="lc_music_playing">播放中</string>
     <string name="lc_music_paused">已暂停</string>
     <string name="lc_music_progress">播放进度</string>

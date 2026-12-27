@@ -125,7 +125,7 @@
     <string name="lc_music_dlna">DLNA audio</string>
     <string name="lc_control_pause">Pause</string>
     <string name="lc_control_play">Play</string>
-    <string name="lc_control_delay_unneeded">Not needed with online lyrics</string>
+    <string name="lc_delay_unavailable">Available when online lyrics are off</string>
     <string name="lc_music_playing">Playing</string>
     <string name="lc_music_paused">Paused</string>
     <string name="lc_music_progress">Playback progress</string>

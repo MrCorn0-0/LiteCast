@@ -92,15 +92,14 @@ internal fun AirPlayMusic(svc: AirPlayService, onBack: () -> Unit) {
     val delaySound by remember(prefs) { prefs.observe { this[Prefs.SYNC_MUSIC] } }.collectAsState(prefs[Prefs.SYNC_MUSIC])
     MusicKeys { open, close ->
         MusicWithLyrics(track, position, duration, playing, stringResource(R.string.lc_player_music, name), false, onBack,
-            clock = LyricClock(heard) { heard.at(SystemClock.elapsedRealtime()) }) { onlineShown ->
-            if (open) MusicControls(playing, onlineLyrics, onlineShown, delaySound,
-                onPrevious = { svc.dacpController?.prevItem() },
-                onPlayPause = svc::togglePlayPause,
-                onNext = { svc.dacpController?.nextItem() },
-                onToggleLyrics = { prefs.edit { putBoolean(ONLINE_LYRICS_PREF, !onlineLyrics) } },
-                onToggleDelay = { prefs.edit { putBoolean(Prefs.SYNC_MUSIC.key, !delaySound) } },
-                onClose = close)
-        }
+            clock = LyricClock(heard) { heard.at(SystemClock.elapsedRealtime()) })
+        if (open) MusicControls(playing, onlineLyrics, delaySound,
+            onPrevious = { svc.dacpController?.prevItem() },
+            onPlayPause = svc::togglePlayPause,
+            onNext = { svc.dacpController?.nextItem() },
+            onToggleLyrics = { prefs.edit { putBoolean(ONLINE_LYRICS_PREF, !onlineLyrics) } },
+            onToggleDelay = { prefs.edit { putBoolean(Prefs.SYNC_MUSIC.key, !delaySound) } },
+            onClose = close)
     }
 }
 
@@ -149,7 +148,7 @@ internal fun DlnaMusic(svc: AirPlayService, title: String, info: VideoPlaybackIn
 @Composable
 private fun MusicWithLyrics(track: TrackInfo, position: Long, duration: Long, playing: Boolean,
                             source: String, dlna: Boolean, onBack: () -> Unit, creditsReady: Boolean = true,
-                            clock: LyricClock, overlay: @Composable (onlineShown: Boolean) -> Unit = {}) {
+                            clock: LyricClock) {
     val car = remember(track.title, track.artist, dlna) { if (dlna) null else carLyric(track.title, track.artist) }
     val song = if (car == null) track else track.copy(title = car.title, artist = car.artist)
     val context = LocalContext.current
@@ -188,7 +187,6 @@ private fun MusicWithLyrics(track: TrackInfo, position: Long, duration: Long, pl
     val line = remember(song.title, song.artist) { arrayOfNulls<String>(1) }
     if (car != null) line[0] = track.title
     MusicContent(song, position, duration, playing, source, dlna, lines, onBack, clock, carLine = line[0])
-    overlay(lines.isNotEmpty())
 }
 
 /** A position and when it was measured. It then just runs on; only a real jump, such as a seek, replaces it. */
