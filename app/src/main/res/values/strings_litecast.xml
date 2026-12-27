@@ -119,6 +119,9 @@
     <string name="lc_network_unavailable">Network disconnected</string>
     <string name="lc_setting_online_lyrics">Match lyrics online</string>
     <string name="lc_setting_online_lyrics_desc">Look up public lyrics by song title. Only track information is sent.</string>
+    <string name="lc_setting_sync_music">Keep music in step with lyrics</string>
+    <string name="lc_setting_sync_music_on">AirPlay music matches the lyrics; playing, skipping and seeking take about 2 seconds to be heard</string>
+    <string name="lc_setting_sync_music_off">Sound reacts at once, but AirPlay music runs about 2 seconds ahead of the phone\'s lyrics</string>
     <string name="lc_music_dlna">DLNA audio</string>
     <string name="lc_music_playing">Playing</string>
     <string name="lc_music_paused">Paused</string>

@@ -59,7 +59,7 @@ class AudioRenderer {
         NativeBridge.nativeServerAudioConfigure(
             serverHandle, config.cushionMs, config.percentilePct, config.oboeBufferFrames,
             config.forceSwAlac, config.forceSwAac, config.realtimePriority, config.lowLatency,
-            config.benchmarkLog)
+            config.benchmarkLog, config.syncMusic)
     }
 
     private val debugBuf = java.nio.ByteBuffer.allocateDirect(DEBUG_BUF_BYTES)

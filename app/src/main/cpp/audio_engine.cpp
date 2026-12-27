@@ -40,6 +40,7 @@ struct AudioConfig {
     const bool realtimePriority; // decoder: request realtime priority
     const bool lowLatency;       // low-latency decoder + oboe low-latency output
     const bool benchmarkLog;     // periodically log decoder stats
+    const bool syncMusic;        // play buffered music (ALAC) at the sender's presentation time
 };
 
 struct CodecFormat {
@@ -168,7 +169,11 @@ struct AudioEngine {
         const bool changed = ct != mDecoder.ct || wantConfig != mDecoder.format;
         if (changed || (!mDecoder.decoder && monoNs() >= mRetryAtNs)) {
             mDecoder = {}; // release old decoder first to free resources
-            if (changed) mTimeline->requestFlush();
+            if (changed) {
+                mTimeline->requestFlush();
+                // Mirroring and video sound (AAC) keep the low-latency path.
+                mTimeline->setSynchronized(ct == CT_ALAC && mApplied->syncMusic);
+            }
             // codec switch is a discontinuity; reanchor before spawning the new drain thread
             mTimeline->reanchorTracker();
             litecast_trace("audio.decoder.init.begin");
@@ -191,6 +196,13 @@ struct AudioEngine {
             // Numeric, bounded, rate-limited snapshots; no fsync on the audio path.
             litecast_trace_audio(ct, wantConfig.spf, t.backlogMs, t.tunedCushionMs,
                 d.meanUs, d.maxUs, mDecodeErrors.load(), mPackets, ptsNs / 1000000);
+            if (ct == CT_ALAC && mApplied->syncMusic) {
+                const auto s = mTimeline->syncDebug();
+                char stage[96];
+                snprintf(stage, sizeof(stage), "audio.sync lead_ms=%d segments=%u skips=%u holds=%u",
+                         s.leadMs, s.segments, s.skips, s.holds);
+                litecast_trace(stage);
+            }
         }
     }
 
@@ -273,10 +285,10 @@ void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst) 
 
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool forceSwAac,
-                            bool realtimePriority, bool lowLatency, bool benchmarkLog) {
+                            bool realtimePriority, bool lowLatency, bool benchmarkLog, bool syncMusic) {
     if (!engine) return false;
     return engine->configure({cushionMs, percentilePct, oboeBufferFrames, forceSwAlac, forceSwAac,
-                              realtimePriority, lowLatency, benchmarkLog});
+                              realtimePriority, lowLatency, benchmarkLog, syncMusic});
 }
 
 void audio_engine_set_client_gain(AudioEngine *engine, float gain) {
