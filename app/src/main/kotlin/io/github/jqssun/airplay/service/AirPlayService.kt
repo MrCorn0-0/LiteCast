@@ -400,20 +400,19 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
     }
 
     @Volatile private var _progressStart = -1L
-    @Volatile private var _lastMusicPosition: MusicPosition? = null
+    @Volatile private var _lastHeardMs = -1L
 
-    /** From the audio itself when possible, otherwise from the sender's last progress report. */
-    fun musicPosition(): MusicPosition {
-        val reported = currentPositionMs()
-        if (!_playing.value) return _lastMusicPosition ?: MusicPosition(reported, reported)
-        val position = musicPosition(audioRenderer.musicRtp(), _progressStart, _durationMs.value)
-            ?: return MusicPosition(reported, reported)
-        return position.also { _lastMusicPosition = it }
+    /** Position in the track of the sound now coming from the TV, which can be ahead of the phone. */
+    fun heardPositionMs(): Long {
+        if (!_playing.value) return if (_lastHeardMs >= 0) _lastHeardMs else currentPositionMs()
+        val heard = heardMs(audioRenderer.heardRtp(), _progressStart, _durationMs.value) ?: return currentPositionMs()
+        _lastHeardMs = heard
+        return heard
     }
 
-    private fun _forgetProgress() {
+    private fun _forgetHeard() {
         _progressStart = -1L
-        _lastMusicPosition = null
+        _lastHeardMs = -1L
     }
 
     var dacpController: DacpController? = null
@@ -828,7 +827,6 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             },
             positionMs = ::currentPositionMs,
             setPlaying = ::_setPlaying,
-            hush = audioRenderer::hush,
         )
         mediaSession = MediaSessionCompat(this, "AirPlay").apply {
             setCallback(object : MediaSessionCompat.Callback() {
@@ -837,7 +835,6 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
                         airPlayVideoPlayer.setPlaying(true)
                         return
                     }
-                    audioRenderer.hush(false)
                     _setPlaying(true)
                     dacpController?.play()
                 }
@@ -846,7 +843,6 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
                         airPlayVideoPlayer.setPlaying(false)
                         return
                     }
-                    audioRenderer.hush(true)
                     _setPlaying(false)
                     dacpController?.pause()
                 }
@@ -1549,7 +1545,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
         _coverArtBytes = null
         _trackInfo.value = TrackInfo()
         _positionMs.value = 0
-        _forgetProgress()
+        _forgetHeard()
         _durationMs.value = 0
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
@@ -2142,7 +2138,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
-            _forgetProgress()
+            _forgetHeard()
             _durationMs.value = 0
             dacpController?.reset()
             _clientVol = null
@@ -2208,7 +2204,6 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _durationMs.value = durMs
             _identifyAudioTrack()
             _progressStart = start
-            _lastMusicPosition = null
             _progressBaseMs = posMs
             _progressBaseTime = SystemClock.elapsedRealtime()
             _playing.value = true
@@ -2348,7 +2343,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
-            _forgetProgress()
+            _forgetHeard()
             _durationMs.value = 0
             _updateMediaNotification()
             log("Mirror mode")
@@ -2369,7 +2364,6 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
 
     fun togglePlayPause() {
         val nowPlaying = !_playing.value
-        audioRenderer.hush(!nowPlaying)
         _setPlaying(nowPlaying)
         dacpController?.let { if (nowPlaying) it.play() else it.pause() }
     }
@@ -2377,7 +2371,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
     private fun _setPlaying(playing: Boolean) {
         if (!playing) {
             // capture extrapolated position before flipping _playing to false
-            _positionMs.value = _lastMusicPosition?.senderMs ?: currentPositionMs()
+            _positionMs.value = currentPositionMs()
             _progressBaseTime = 0
         }
         _playing.value = playing

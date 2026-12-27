@@ -18,7 +18,6 @@ class DacpPlayer(
     private val snapshot: () -> Snapshot,
     private val positionMs: () -> Long,
     private val setPlaying: (Boolean) -> Unit,
-    private val hush: (Boolean) -> Unit = {},
 ) : SimpleBasePlayer(looper) {
 
     data class Snapshot(
@@ -93,7 +92,6 @@ class DacpPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val dacp = dacp() ?: return Futures.immediateVoidFuture()
-        hush(!playWhenReady)
         return Futures.transform(
             if (playWhenReady) dacp.play() else dacp.pause(),
             { setPlaying(playWhenReady) },

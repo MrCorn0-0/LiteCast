@@ -51,11 +51,8 @@ void audio_engine_destroy(AudioEngine *engine);
 /* decode + play one encoded airplay packet; not concurrent with audio_engine_destroy */
 void audio_engine_decode(AudioEngine *engine, const uint8_t *data, int len, int ct, int64_t pts_ns, uint32_t rtp);
 
-/* silence music at once while the sender is still pausing */
-void audio_engine_hush(AudioEngine *engine, bool on);
-
-/* RTP time heard here (high 32 bits) and at the sender (low 32 bits), -1 if unknown */
-int64_t audio_engine_music_rtp(AudioEngine *engine);
+/* RTP time of the music being heard now, -1 if unknown */
+int64_t audio_engine_heard_rtp(AudioEngine *engine);
 
 #ifdef __cplusplus
 }

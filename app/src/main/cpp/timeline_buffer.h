@@ -249,9 +249,6 @@ public:
     // Producer-side, only right after requestFlush().
     void setMinimumCushionMs(int ms) { mTracker.setMinimumMs(ms); }
 
-    // Silence the output at once while the queue keeps running; any thread.
-    void setHushed(bool on) { mHushed.store(on, std::memory_order_relaxed); }
-
     // frames written but not heard yet; any thread
     int64_t unheardFrames() const {
         return (int64_t)(mRing.available() / mChannels) + mTracker.outputBufferNs() * mSampleRate / NS_PER_SEC;
@@ -334,52 +331,6 @@ public:
 
     // consumer: pop frames*channels samples into out, silence-padded on underrun
     void read(int16_t *out, int32_t frames) {
-        fill(out, frames);
-        // ramp over one callback, so pausing and resuming do not click
-        const float target = mHushed.load(std::memory_order_relaxed) ? 0.f : 1.f;
-        if (mLevel == 1.f && target == 1.f) return;
-        const float step = (target - mLevel) / (float)frames;
-        for (int32_t f = 0; f < frames; ++f) {
-            const float gain = mLevel + step * (float)(f + 1);
-            for (int c = 0; c < mChannels; ++c) {
-                int16_t &s = out[(size_t)f * mChannels + c];
-                s = (int16_t)((float)s * gain);
-            }
-        }
-        mLevel = target;
-    }
-
-    // call after discontinuity or clock shift/resync; producer-side, must not run
-    // concurrently with write()
-    void reanchorTracker() { mTracker.reanchor(); }
-
-    // rebuild prebuffer cushion before resuming, e.g. after output stream restart;
-    // must not run concurrently with read()
-    void reprime() { mPriming = true; }
-
-    // drop buffered audio + rebuild cushion, so resume after pause doesn't play stale
-    // tail; only while output callback is stopped (skip() is consumer-side)
-    void flushAndReprime() {
-        mRing.skip(mRing.available());
-        mPriming = true;
-    }
-
-    // debug snapshot: backlog + tuned cushion (ms) + counters; reads only atomics, any thread
-    struct __attribute__((packed)) Debug {
-        uint16_t backlogMs;         // bounded by ring (few seconds)
-        uint16_t tunedCushionMs;    // bounded by MAX_CUSHION_MS
-        TimelineMetrics::Debug metrics;
-    };
-    Debug debugInfo() const {
-        Debug d{};
-        d.backlogMs = (uint16_t)(mRing.available() / mChannels * 1000 / mSampleRate);
-        d.tunedCushionMs = (uint16_t)(mTracker.target() / mChannels * 1000 / mSampleRate);
-        d.metrics = mMetrics.debugInfo();
-        return d;
-    }
-
-private:
-    void fill(int16_t *out, int32_t frames) {
         const uint64_t boundary = mFlushThrough.load(std::memory_order_acquire);
         if (boundary != mAppliedFlush) {
             mRing.discardThrough(boundary);
@@ -490,6 +441,36 @@ private:
         }
     }
 
+    // call after discontinuity or clock shift/resync; producer-side, must not run
+    // concurrently with write()
+    void reanchorTracker() { mTracker.reanchor(); }
+
+    // rebuild prebuffer cushion before resuming, e.g. after output stream restart;
+    // must not run concurrently with read()
+    void reprime() { mPriming = true; }
+
+    // drop buffered audio + rebuild cushion, so resume after pause doesn't play stale
+    // tail; only while output callback is stopped (skip() is consumer-side)
+    void flushAndReprime() {
+        mRing.skip(mRing.available());
+        mPriming = true;
+    }
+
+    // debug snapshot: backlog + tuned cushion (ms) + counters; reads only atomics, any thread
+    struct __attribute__((packed)) Debug {
+        uint16_t backlogMs;         // bounded by ring (few seconds)
+        uint16_t tunedCushionMs;    // bounded by MAX_CUSHION_MS
+        TimelineMetrics::Debug metrics;
+    };
+    Debug debugInfo() const {
+        Debug d{};
+        d.backlogMs = (uint16_t)(mRing.available() / mChannels * 1000 / mSampleRate);
+        d.tunedCushionMs = (uint16_t)(mTracker.target() / mChannels * 1000 / mSampleRate);
+        d.metrics = mMetrics.debugInfo();
+        return d;
+    }
+
+private:
     void writeSynchronized(const int16_t *pcm, size_t samples, int64_t ptsNs) {
         const int64_t durNs = (int64_t)samples * NS_PER_SEC / mChannels / mSampleRate;
         if (ptsNs != 0 && mExpectedPtsNs != 0) {
@@ -626,8 +607,6 @@ private:
     DelayTracker mTracker;               // owns cushion policy; read live each read()
     SpscRing mRing;
     SyncSchedule mSchedule;
-    std::atomic<bool> mHushed{false};
-    float mLevel = 1.f;                  // consumer-only: current output level
     std::atomic<bool> mSynchronized{false};
     std::atomic<uint32_t> mSyncSkips{0};
     std::atomic<uint32_t> mSyncHolds{0};

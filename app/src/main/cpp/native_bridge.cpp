@@ -510,19 +510,11 @@ Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioSetClientGain
 }
 
 extern "C"
-JNIEXPORT void JNICALL
-Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioHush(
-        JNIEnv *env, jobject thiz, jlong handle, jboolean on) {
-    server_ctx_t *ctx = (server_ctx_t *)(intptr_t)handle;
-    if (ctx && ctx->cb_ctx.audio_engine) audio_engine_hush(ctx->cb_ctx.audio_engine, on);
-}
-
-extern "C"
 JNIEXPORT jlong JNICALL
-Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioMusicRtp(
+Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioHeardRtp(
         JNIEnv *env, jobject thiz, jlong handle) {
     server_ctx_t *ctx = (server_ctx_t *)(intptr_t)handle;
-    return ctx && ctx->cb_ctx.audio_engine ? audio_engine_music_rtp(ctx->cb_ctx.audio_engine) : -1;
+    return ctx && ctx->cb_ctx.audio_engine ? audio_engine_heard_rtp(ctx->cb_ctx.audio_engine) : -1;
 }
 
 extern "C"

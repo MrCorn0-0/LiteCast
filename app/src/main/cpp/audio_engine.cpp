@@ -95,31 +95,14 @@ struct AudioEngine {
         }
         if (mTimeline) mTimeline->requestFlush();
         mHaveRtp.store(false, std::memory_order_release);
-        if (mTimeline) mTimeline->setHushed(false);
-        mHushedAtNs.store(0, std::memory_order_relaxed);
     }
 
-    // Pausing from the TV: silence now, the sender needs a moment to stop. Sound returns on request,
-    // when the sender starts again, or if it never stopped.
-    void hush(bool on) {
-        std::lock_guard<std::mutex> lk(mRebuildLock);
-        if (!mTimeline || (on && !mHaveRtp.load(std::memory_order_acquire))) return;  // music only
-        mHushedAtNs.store(on ? monoNs() : 0, std::memory_order_relaxed);
-        mTimeline->setHushed(on);
-    }
-
-    // RTP time heard from this device (high half) and from the sender (low half); -1 = unknown
-    int64_t musicRtp() {
+    // RTP time of the sample being heard now, -1 = unknown
+    int64_t heardRtp() {
         if (!mHaveRtp.load(std::memory_order_acquire)) return -1;
         std::unique_lock<std::mutex> lk(mRebuildLock, std::try_to_lock);
         if (!lk.owns_lock() || !mTimeline) return -1;
-        const uint32_t end = mRtpEnd.load(std::memory_order_relaxed);
-        const uint32_t heard = end - (uint32_t)mTimeline->unheardFrames();
-        // The sender's own position runs on between packets, but not once they stop coming.
-        const int64_t since = std::min<int64_t>(monoNs() - mRtpAtNs.load(std::memory_order_relaxed), 500'000'000LL);
-        const int64_t aheadNs = mRtpLeadNs.load(std::memory_order_relaxed) - since;
-        const uint32_t sender = end - (uint32_t)(int32_t)(aheadNs * mSampleRate / NS_PER_SEC);
-        return (int64_t)(((uint64_t)heard << 32) | sender);
+        return (int64_t)(mRtpEnd.load(std::memory_order_relaxed) - (uint32_t)mTimeline->unheardFrames());
     }
 
     void flush() {
@@ -129,7 +112,6 @@ struct AudioEngine {
         if (mTimeline) mTimeline->requestFlush();
         mRetryAtNs = 0;
         mHaveRtp.store(false, std::memory_order_release);
-        unhush();
         mLastDiagnosticNs = 0;
         mPackets = 0;
         litecast_trace("audio.flush.applied");
@@ -200,7 +182,6 @@ struct AudioEngine {
             if (changed) {
                 mTimeline->requestFlush();
                 mHaveRtp.store(false, std::memory_order_release);
-                unhush();
                 // Mirroring and video sound (AAC) keep the low-latency path.
                 mTimeline->setSynchronized(ct == CT_ALAC && mApplied->syncMusic);
                 // Buffered music has no picture to match, so ride out short pauses in delivery
@@ -220,7 +201,7 @@ struct AudioEngine {
         }
         int64_t mediaNs = ptsNs;
         if (ct == CT_ALAC) {
-            const int64_t at = noteMusicPacket(ptsNs, rtp, wantConfig.spf);
+            const int64_t at = noteMusicPacket(rtp, wantConfig.spf);
             // Sample time has no clock corrections in it, which would read as gaps or late packets.
             if (!mApplied->syncMusic) mediaNs = at;
         }
@@ -254,13 +235,8 @@ struct AudioEngine {
     }
 
 private:
-    void unhush() {
-        mHushedAtNs.store(0, std::memory_order_relaxed);
-        if (mTimeline) mTimeline->setHushed(false);
-    }
-
     // returns the packet's position on a continuous sample timeline
-    int64_t noteMusicPacket(int64_t ptsNs, uint32_t rtp, int spf) {
+    int64_t noteMusicPacket(uint32_t rtp, int spf) {
         const int64_t now = monoNs();
         const int64_t gap = mRtpAtNs.load(std::memory_order_relaxed) ? now - mRtpAtNs.load(std::memory_order_relaxed) : 0;
         mMaxGapNs = std::max(mMaxGapNs, gap);
@@ -270,16 +246,10 @@ private:
                      (int)(int32_t)(rtp - mLastRtp), (long long)(mTimeline->unheardFrames() * 1000 / mSampleRate));
             litecast_trace(stage);
         }
-        const int64_t hushed = mHushedAtNs.load(std::memory_order_relaxed);
-        if (hushed && (gap > RESUME_GAP_NS || now - hushed > HUSH_LIMIT_NS)) unhush();
         mFrame = mHaveFrame ? mFrame + (int32_t)(rtp - mLastRtp) : FIRST_FRAME;
         if (mFrame < 0) mFrame = FIRST_FRAME;
         mHaveFrame = true;
         mLastRtp = rtp;
-        // Until both clocks are matched the lead is meaningless; use what iOS normally keeps.
-        const int64_t lead = ptsNs ? ptsNs - wallNs() : 0;
-        mRtpLeadNs.store((lead > 500'000'000LL && lead < 3'000'000'000LL ? lead : 1'750'000'000LL)
-                         + (int64_t)spf * NS_PER_SEC / mSampleRate, std::memory_order_relaxed);
         mRtpEnd.store(rtp + (uint32_t)spf, std::memory_order_relaxed);
         mRtpAtNs.store(now, std::memory_order_relaxed);
         mHaveRtp.store(true, std::memory_order_release);
@@ -287,14 +257,10 @@ private:
     }
 
     static constexpr int MUSIC_CUSHION_MS = 300;
-    static constexpr int64_t RESUME_GAP_NS = 400'000'000LL;
-    static constexpr int64_t HUSH_LIMIT_NS = 3'000'000'000LL;
     static constexpr int64_t FIRST_FRAME = 1LL << 32;  // room to move back
-    std::atomic<int64_t> mHushedAtNs{0};
     std::atomic<bool> mHaveRtp{false};
     std::atomic<uint32_t> mRtpEnd{0};       // sample time after the newest packet
     std::atomic<int64_t> mRtpAtNs{0};       // when it arrived
-    std::atomic<int64_t> mRtpLeadNs{0};     // how long until the sender reaches mRtpEnd
     int64_t mMaxGapNs = 0;                  // decode-thread-only from here on
     int64_t mFrame = 0;
     uint32_t mLastRtp = 0;
@@ -392,12 +358,8 @@ void audio_engine_flush(AudioEngine *engine) {
     if (engine) engine->flush();
 }
 
-void audio_engine_hush(AudioEngine *engine, bool on) {
-    if (engine) engine->hush(on);
-}
-
-int64_t audio_engine_music_rtp(AudioEngine *engine) {
-    return engine ? engine->musicRtp() : -1;
+int64_t audio_engine_heard_rtp(AudioEngine *engine) {
+    return engine ? engine->heardRtp() : -1;
 }
 
 void audio_engine_on_format(AudioEngine *engine, int ct, int spf) {

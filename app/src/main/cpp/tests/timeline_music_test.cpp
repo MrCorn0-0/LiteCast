@@ -19,7 +19,6 @@ struct Rig {
     const int64_t start = gMono;
     int64_t played = 0, sent = 0;
     int silent = 0;                  // silent frames since the last reset
-    int peak = 0;
     explicit Rig(int cushionMs) { buffer.requestFlush(); buffer.setMinimumCushionMs(cushionMs); }
     double now() const { return (double)(gMono - start) / 1e9; }
     void run(double until, double stallFrom = 1e9, double stallTo = 1e9) {
@@ -32,8 +31,7 @@ struct Rig {
             }
             int16_t out[CALLBACK * CH];
             buffer.read(out, CALLBACK);
-            peak = 0;
-            for (int f = 0; f < CALLBACK; ++f) { silent += out[f * CH] == 0; peak = std::max<int>(peak, out[f * CH]); }
+            for (int f = 0; f < CALLBACK; ++f) silent += out[f * CH] == 0;
             played += CALLBACK;
             gMono = start + played * NS_PER_SEC / SR;
         }
@@ -57,16 +55,6 @@ int main() {
         rig.silent = 0;
         rig.run(15, 6, 6.25);
         assert(rig.silent > 0 && rig.buffer.debugInfo().metrics.underruns > 0);
-    }
-    {   // pausing from the TV is silent by the next callback, and comes back
-        Rig rig(300);
-        rig.run(2);
-        rig.buffer.setHushed(true);
-        rig.run(2.01);
-        assert(rig.peak == 0);
-        rig.buffer.setHushed(false);
-        rig.run(2.02);
-        assert(rig.peak == 1000);
     }
     std::cout << "Timeline music tests passed\n";
 }
