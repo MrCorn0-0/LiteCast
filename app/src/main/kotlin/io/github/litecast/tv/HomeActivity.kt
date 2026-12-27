@@ -547,7 +547,7 @@ internal data class SettingsUi(
     val version: String,
     val popupPermissionRequired: Boolean = true,
     val onlineLyrics: Boolean = true,
-    val syncMusic: Boolean = true,
+    val syncMusic: Boolean = false,
     val name: String = LiteCast.DEFAULT_NAME,
     val ip: String = "",
     val networkType: Int? = null,
