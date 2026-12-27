@@ -47,6 +47,16 @@ class AudioRenderer {
         if (serverHandle != 0L) NativeBridge.nativeServerAudioSetClientGain(serverHandle, gain)
     }
 
+    /** Silences music at once while the sender is still pausing. */
+    @Synchronized
+    fun hush(on: Boolean) {
+        if (serverHandle != 0L) NativeBridge.nativeServerAudioHush(serverHandle, on)
+    }
+
+    /** RTP time heard here (high half) and at the sender (low half), or -1. */
+    @Synchronized
+    fun musicRtp(): Long = if (serverHandle == 0L) -1L else NativeBridge.nativeServerAudioMusicRtp(serverHandle)
+
     @Synchronized
     fun updateConfig(newConfig: AudioConfig) {
         config = newConfig

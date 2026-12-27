@@ -399,6 +399,23 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
         return (_progressBaseMs + elapsed).coerceIn(0, _durationMs.value)
     }
 
+    @Volatile private var _progressStart = -1L
+    @Volatile private var _lastMusicPosition: MusicPosition? = null
+
+    /** From the audio itself when possible, otherwise from the sender's last progress report. */
+    fun musicPosition(): MusicPosition {
+        val reported = currentPositionMs()
+        if (!_playing.value) return _lastMusicPosition ?: MusicPosition(reported, reported)
+        val position = musicPosition(audioRenderer.musicRtp(), _progressStart, _durationMs.value)
+            ?: return MusicPosition(reported, reported)
+        return position.also { _lastMusicPosition = it }
+    }
+
+    private fun _forgetProgress() {
+        _progressStart = -1L
+        _lastMusicPosition = null
+    }
+
     var dacpController: DacpController? = null
         private set
     lateinit var dacpPlayer: DacpPlayer
@@ -811,6 +828,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             },
             positionMs = ::currentPositionMs,
             setPlaying = ::_setPlaying,
+            hush = audioRenderer::hush,
         )
         mediaSession = MediaSessionCompat(this, "AirPlay").apply {
             setCallback(object : MediaSessionCompat.Callback() {
@@ -819,6 +837,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
                         airPlayVideoPlayer.setPlaying(true)
                         return
                     }
+                    audioRenderer.hush(false)
                     _setPlaying(true)
                     dacpController?.play()
                 }
@@ -827,6 +846,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
                         airPlayVideoPlayer.setPlaying(false)
                         return
                     }
+                    audioRenderer.hush(true)
                     _setPlaying(false)
                     dacpController?.pause()
                 }
@@ -1529,6 +1549,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
         _coverArtBytes = null
         _trackInfo.value = TrackInfo()
         _positionMs.value = 0
+        _forgetProgress()
         _durationMs.value = 0
         _serverState.value = ServerState.STOPPED
         _connectionCount.value = 0
@@ -2121,6 +2142,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
+            _forgetProgress()
             _durationMs.value = 0
             dacpController?.reset()
             _clientVol = null
@@ -2185,6 +2207,8 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _positionMs.value = posMs
             _durationMs.value = durMs
             _identifyAudioTrack()
+            _progressStart = start
+            _lastMusicPosition = null
             _progressBaseMs = posMs
             _progressBaseTime = SystemClock.elapsedRealtime()
             _playing.value = true
@@ -2324,6 +2348,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             _coverArtBytes = null
             _trackInfo.value = TrackInfo()
             _positionMs.value = 0
+            _forgetProgress()
             _durationMs.value = 0
             _updateMediaNotification()
             log("Mirror mode")
@@ -2344,6 +2369,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
 
     fun togglePlayPause() {
         val nowPlaying = !_playing.value
+        audioRenderer.hush(!nowPlaying)
         _setPlaying(nowPlaying)
         dacpController?.let { if (nowPlaying) it.play() else it.pause() }
     }
@@ -2351,7 +2377,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
     private fun _setPlaying(playing: Boolean) {
         if (!playing) {
             // capture extrapolated position before flipping _playing to false
-            _positionMs.value = currentPositionMs()
+            _positionMs.value = _lastMusicPosition?.senderMs ?: currentPositionMs()
             _progressBaseTime = 0
         }
         _playing.value = playing
