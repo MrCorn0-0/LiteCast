@@ -1,5 +1,6 @@
 package io.github.litecast.tv
 
+import android.content.SharedPreferences
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -30,20 +31,35 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
+import io.github.litecast.lyrics.ONLINE_LYRICS_PREF
 import kotlinx.coroutines.delay
 
 private const val HIDE_AFTER_MS = 5_000L
-private val okKeys = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+private val openKeys = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+    KeyEvent.KEYCODE_DPAD_DOWN)
 
-/** The music page: OK opens the controls, which [content] draws on top while open. */
+/** The delay is for the phone's lyrics, so turning on either switch turns the other one off. Both can be off. */
+internal fun SharedPreferences.setOnlineLyrics(on: Boolean) = edit {
+    putBoolean(ONLINE_LYRICS_PREF, on)
+    if (on) putBoolean(Prefs.SYNC_MUSIC.key, false)
+}
+
+internal fun SharedPreferences.setDelaySound(on: Boolean) = edit {
+    putBoolean(Prefs.SYNC_MUSIC.key, on)
+    if (on) putBoolean(ONLINE_LYRICS_PREF, false)
+}
+
+/** The music page: OK or down opens the controls, which [content] draws on top while open. */
 @Composable
 internal fun MusicKeys(content: @Composable BoxScope.(open: Boolean, close: () -> Unit) -> Unit) {
     val page = remember { FocusRequester() }
     var open by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().focusRequester(page).onKeyEvent { event ->
-        if (open || event.nativeKeyEvent.keyCode !in okKeys) return@onKeyEvent false
+        if (open || event.nativeKeyEvent.keyCode !in openKeys) return@onKeyEvent false
         // Open on release, so the same press cannot also reach the button that takes the focus.
         if (event.type == KeyEventType.KeyDown) pressed = true
         else if (pressed) { pressed = false; open = true }
@@ -81,10 +97,7 @@ internal fun MusicControls(
         }
         Row(Modifier.align(Alignment.BottomCenter).padding(bottom = unit * 92), Arrangement.spacedBy(unit * 20)) {
             Switch(stringResource(R.string.lc_setting_online_lyrics), onlineLyrics, unit, onClick = onToggleLyrics)
-            // The delay is for the phone's lyrics, so it has no effect while online lyrics are on.
-            Switch(stringResource(R.string.lc_setting_sync_music), delaySound, unit,
-                note = if (onlineLyrics) stringResource(R.string.lc_delay_unavailable) else null,
-                onClick = onToggleDelay)
+            Switch(stringResource(R.string.lc_setting_sync_music), delaySound, unit, onClick = onToggleDelay)
         }
     }
 }
@@ -103,26 +116,23 @@ private fun RoundButton(icon: ImageVector, label: String, size: Int, unit: Dp, m
     }
 }
 
-/** With a [note] the switch is greyed out and explains why. It keeps the focus, but does nothing. */
 @Composable
-private fun Switch(title: String, on: Boolean, unit: Dp, note: String? = null, onClick: () -> Unit) {
+private fun Switch(title: String, on: Boolean, unit: Dp, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     val text = Tv.Label.copy(fontSize = (unit.value * 15).sp)
     Row(Modifier.clip(shape).background(Color(if (focused) 0x40FFFFFF else 0x26FFFFFF))
         .then(if (focused) Modifier.border(1.5.dp, Tv.Focus, shape) else Modifier)
-        .tvClickable({ if (note == null) onClick() }) { focused = it }
+        .tvClickable(onClick) { focused = it }
         .padding(horizontal = unit * 20, vertical = unit * 11), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = if (note == null) text else text.copy(color = Tv.TextTertiary))
+        Text(title, style = text)
         Spacer(Modifier.width(unit * 14))
-        if (note == null) {
-            Box(Modifier.size(unit * 38, unit * 22).clip(CircleShape).background(if (on) Color(0xFF6FB3F2) else Color(0x40FFFFFF))
-                .padding(unit * 3), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-                Box(Modifier.size(unit * 16).clip(CircleShape).background(Color.White))
-            }
-            Spacer(Modifier.width(unit * 10))
+        Box(Modifier.size(unit * 38, unit * 22).clip(CircleShape).background(if (on) Color(0xFF6FB3F2) else Color(0x40FFFFFF))
+            .padding(unit * 3), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.size(unit * 16).clip(CircleShape).background(Color.White))
         }
-        Text(note ?: stringResource(if (on) R.string.lc_on else R.string.lc_off),
-            style = text.copy(color = if (on && note == null) Tv.TextPrimary else Tv.TextTertiary))
+        Spacer(Modifier.width(unit * 10))
+        Text(stringResource(if (on) R.string.lc_on else R.string.lc_off),
+            style = text.copy(color = if (on) Tv.TextPrimary else Tv.TextTertiary))
     }
 }

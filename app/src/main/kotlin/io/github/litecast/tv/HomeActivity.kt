@@ -57,7 +57,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -594,8 +593,8 @@ internal fun SettingsScreen(svc: AirPlayService?, onFeedback: () -> Unit, onBack
         onToggleReceiver = { if (running) svc?.stopServer() else svc?.startServer() },
         onToggleDlna = { svc?.setDlnaEnabled(!dlna) ?: prefs.edit { putBoolean(LiteCast.PREF_DLNA_ENABLED, !dlna) } },
         onBack = onBack,
-        onToggleLyrics = { prefs.edit { putBoolean(ONLINE_LYRICS_PREF, !lyrics) } },
-        onToggleSyncMusic = { prefs.edit { putBoolean(Prefs.SYNC_MUSIC.key, !syncMusic) } },
+        onToggleLyrics = { prefs.setOnlineLyrics(!lyrics) },
+        onToggleSyncMusic = { prefs.setDelaySound(!syncMusic) },
         onToggleBoot = { prefs.edit { putBoolean(Prefs.BOOT_AUTO_START.key, !boot) } },
         onCycleKeepAlive = { Prefs.KEEP_ALIVE_MINUTES.write(prefs, KeepAliveJobService.nextChoice(keepAlive)) },
         onPopUp = { openOverlaySettings(context) },
@@ -662,12 +661,8 @@ internal fun SettingsContent(
                         toggleableState = ToggleableState(ui.onlineLyrics)
                     }, onClick = onToggleLyrics)
                 SettingRow(stringResource(R.string.lc_setting_sync_music),
-                    stringResource(when {
-                        ui.onlineLyrics -> R.string.lc_delay_unavailable
-                        ui.syncMusic -> R.string.lc_setting_sync_music_on
-                        else -> R.string.lc_setting_sync_music_off
-                    }), if (ui.onlineLyrics) null else flag(ui.syncMusic), ui.syncMusic,
-                    modifier = Modifier.alpha(if (ui.onlineLyrics) .5f else 1f)) { if (!ui.onlineLyrics) onToggleSyncMusic() }
+                    stringResource(if (ui.syncMusic) R.string.lc_setting_sync_music_on else R.string.lc_setting_sync_music_off),
+                    flag(ui.syncMusic), ui.syncMusic, onClick = onToggleSyncMusic)
                 SettingRow(stringResource(R.string.lc_setting_boot), stringResource(R.string.lc_setting_boot_desc), flag(ui.boot), ui.boot, onClick = onToggleBoot)
                 val keepAliveOn = ui.keepAliveMinutes > 0
                 SettingRow(

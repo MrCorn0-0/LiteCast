@@ -12,19 +12,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.core.content.edit
-import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.audio.TrackInfo
-import io.github.jqssun.airplay.get
 import io.github.jqssun.airplay.service.readAudioConfig
 import io.github.litecast.lyrics.ONLINE_LYRICS_PREF
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -103,29 +97,24 @@ class MusicControlsTest {
         closed()
     }
 
-    @Test fun delayIsGreyAndInertWhileOnlineLyricsAreOn() {
-        online = true
-        delayed = true
-        press(listOf(Key.DirectionCenter, Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
-        compose.onNodeWithText("关闭在线匹配歌词后可用").assertExists()
+    @Test fun downOpensOnPauseToo() {
+        press(listOf(Key.DirectionDown))
+        compose.onNodeWithContentDescription("暂停").assertIsFocused()
         assertEquals(emptyList<String>(), done)
-        compose.runOnIdle { online = false }
-        press(listOf(Key.DirectionCenter))
-        assertEquals(listOf("delay"), done)
     }
 
-    /** The three cases the two switches can be in. */
-    @Test fun soundIsDelayedOnlyWithOnlineLyricsOffAndTheChoiceIsKept() {
-        val prefs = compose.activity.getSharedPreferences("delay-test", 0)
-        fun delays(lyrics: Boolean, delay: Boolean): Boolean {
-            prefs.edit(commit = true) { putBoolean(ONLINE_LYRICS_PREF, lyrics).putBoolean(Prefs.SYNC_MUSIC.key, delay) }
-            return readAudioConfig(prefs).syncMusic
-        }
-        assertFalse(readAudioConfig(prefs).syncMusic)
-        assertFalse(delays(lyrics = true, delay = false))
-        assertFalse(delays(lyrics = true, delay = true))
-        assertTrue(prefs[Prefs.SYNC_MUSIC])
-        assertFalse(delays(lyrics = false, delay = false))
-        assertTrue(delays(lyrics = false, delay = true))
+    @Test fun turningOnEitherSwitchTurnsOffTheOtherAndBothCanBeOff() {
+        val prefs = compose.activity.getSharedPreferences("switch-test", 0)
+        fun state() = prefs.getBoolean(ONLINE_LYRICS_PREF, true) to readAudioConfig(prefs).syncMusic
+        assertEquals(true to false, state())
+        prefs.setDelaySound(true)
+        assertEquals(false to true, state())
+        prefs.setOnlineLyrics(true)
+        assertEquals(true to false, state())
+        prefs.setOnlineLyrics(false)
+        assertEquals(false to false, state())
+        prefs.setDelaySound(true)
+        prefs.setDelaySound(false)
+        assertEquals(false to false, state())
     }
 }

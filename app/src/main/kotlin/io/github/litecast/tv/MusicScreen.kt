@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.text.format.DateFormat
-import androidx.core.content.edit
 import androidx.core.graphics.scale
 import androidx.core.os.ConfigurationCompat
 import androidx.activity.compose.BackHandler
@@ -97,8 +96,8 @@ internal fun AirPlayMusic(svc: AirPlayService, onBack: () -> Unit) {
             onPrevious = { svc.dacpController?.prevItem() },
             onPlayPause = svc::togglePlayPause,
             onNext = { svc.dacpController?.nextItem() },
-            onToggleLyrics = { prefs.edit { putBoolean(ONLINE_LYRICS_PREF, !onlineLyrics) } },
-            onToggleDelay = { prefs.edit { putBoolean(Prefs.SYNC_MUSIC.key, !delaySound) } },
+            onToggleLyrics = { prefs.setOnlineLyrics(!onlineLyrics) },
+            onToggleDelay = { prefs.setDelaySound(!delaySound) },
             onClose = close)
     }
 }
