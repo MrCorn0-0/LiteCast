@@ -34,9 +34,9 @@ class MusicPageTest {
     private val english = "I've been walking down this empty road for so long that I can't remember where I started from"
     private val chinese = "如果有一天我们在陌生的城市街头再次相遇你会不会还记得当年那个夏天的晚风和我说过的话"
 
-    private fun show(title: String, lines: List<LyricLine> = emptyList(), lyric: Boolean = false) = compose.setContent {
+    private fun show(title: String, lines: List<LyricLine> = emptyList(), line: String? = null) = compose.setContent {
         LiteCastTheme {
-            MusicContent(TrackInfo(title = title, artist = "歌手"), 0, 200_000, true, "AirPlay", lines = lines, lyricTitle = lyric)
+            MusicContent(TrackInfo(title = title, artist = "歌手"), 0, 200_000, true, "AirPlay", lines = lines, carLine = line)
         }
     }
 
@@ -52,9 +52,9 @@ class MusicPageTest {
         assertFalse((0 until result.lineCount).any(result::isLineEllipsized))
     }
 
-    @Test fun longEnglishLyricSentAsTitleIsNotCut() { show(english, lyric = true); assertComplete(english) }
+    @Test fun longEnglishLyricSentAsTitleIsNotCut() { show("Song", line = english); assertComplete(english) }
 
-    @Test fun longChineseLyricSentAsTitleIsNotCut() { show(chinese, lyric = true); assertComplete(chinese) }
+    @Test fun longChineseLyricSentAsTitleIsNotCut() { show("Song", line = chinese); assertComplete(chinese) }
 
     @Test fun shortTitleKeepsTheLargeSize() {
         show("夏夜晚风")
@@ -65,6 +65,18 @@ class MusicPageTest {
         show(english)
         assertEquals(2, layout(english).lineCount)
         assertEquals(960 * .048f, layout(english).layoutInput.style.fontSize.value, .01f)
+    }
+
+    @Test fun carLyricLengthNeverMovesTheCredits() {
+        var line by mutableStateOf("短句")
+        compose.setContent {
+            LiteCastTheme { MusicContent(TrackInfo(title = "夏夜晚风", artist = "歌手"), 0, 200_000, true, "AirPlay", carLine = line) }
+        }
+        fun place() = compose.onNodeWithText("夏夜晚风").fetchSemanticsNode().boundsInRoot
+        val place = place()
+        compose.runOnIdle { line = english }
+        assertEquals(place, place())
+        assertTrue(compose.onNodeWithText(english).fetchSemanticsNode().boundsInRoot.top >= place.bottom)
     }
 
     @Test fun lyricClockIgnoresSmallDifferencesButFollowsASeek() {
