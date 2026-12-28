@@ -242,6 +242,10 @@ class AvTransportTest {
         assertEquals(1f, AvTransport.parseSpeed("1/0"))
         assertEquals(1f, AvTransport.parseSpeed("fast"))
         assertEquals("3/2", AvTransport.speedProtocol(1.5f))
+        assertEquals("7/4", AvTransport.speedProtocol(1.75f))
+        assertEquals("1.35", AvTransport.speedProtocol(1.35f))
+        assertEquals("1.1", AvTransport.speedProtocol(1.1f))
+        assertEquals(1.35f, AvTransport.parseSpeed("1.35"))
     }
 
     @Test
@@ -252,6 +256,30 @@ class AvTransportTest {
         av.onSnapshot(AvTransport.Snapshot(playWhenReady = true, ready = true, speed = 2f))
         av.action("Play", mapOf("Speed" to "1"))
         assertEquals("speed:1.0", host.calls.last())
+    }
+
+    @Test
+    fun playWithoutSpeedPreservesLocalSpeed() {
+        setUri()
+        av.action("Play", emptyMap())
+        av.onSnapshot(AvTransport.Snapshot(playWhenReady = true, ready = true, speed = 1.5f))
+        changes = 0
+        av.action("Pause", emptyMap())
+        av.onSnapshot(AvTransport.Snapshot(playWhenReady = false, ready = true, speed = 1.5f))
+        av.action("Play", emptyMap())
+        assertTrue(host.calls.none { it.startsWith("speed:") })
+        assertEquals("3/2", av.action("GetTransportInfo", emptyMap())["CurrentSpeed"])
+    }
+
+    @Test
+    fun snapshotSpeedChangeNotifiesSubscribers() {
+        setUri()
+        av.action("Play", emptyMap())
+        ready(playing = true)
+        changes = 0
+        av.onSnapshot(AvTransport.Snapshot(playWhenReady = true, ready = true, speed = 1.75f))
+        assertTrue(changes > 0)
+        assertEquals("7/4", av.eventValues()["TransportPlaySpeed"])
     }
 
     @Test

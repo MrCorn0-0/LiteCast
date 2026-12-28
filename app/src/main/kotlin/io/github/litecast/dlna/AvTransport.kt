@@ -16,6 +16,7 @@ package io.github.litecast.dlna
 
 import java.net.URI
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class AvTransport(
     private val host: Host,
@@ -72,6 +73,7 @@ class AvTransport(
     private var autoPlayArmed = false
     @Volatile private var snapshot = Snapshot()
     private var lastPublishedState = ""
+    private var lastPublishedSpeed = ""
     private val autoPlay = Runnable { onAutoPlay() }
 
     /** Monotonic token for the current load; callers pass it back so stale callbacks are ignored. */
@@ -84,7 +86,9 @@ class AvTransport(
             if (loadId >= 0L && loadId != this.loadId) return
             snapshot = value
             if (active && value.ready && !everReady) everReady = true
-            if (transportState() != lastPublishedState) changed()
+            if (transportState() != lastPublishedState || (active && speedProtocol(value.speed) != lastPublishedSpeed)) {
+                changed()
+            }
         }
     }
 
@@ -121,8 +125,11 @@ class AvTransport(
                 scheduler.cancel(autoPlay)
                 desiredPlay = true
                 if (!active) beginLoad(autoPlay = true) else host.dlnaSetPlaying(true)
-                val speed = parseSpeed(args["Speed"])
-                if (!snapshot.live && (speed != 1f || snapshot.speed != 1f)) host.dlnaSetSpeed(speed)
+                val rawSpeed = args["Speed"]
+                if (!rawSpeed.isNullOrBlank() && !snapshot.live) {
+                    val speed = parseSpeed(rawSpeed)
+                    if (speed != 1f || snapshot.speed != 1f) host.dlnaSetSpeed(speed)
+                }
             }
             "Pause" -> {
                 if (currentUri.isEmpty()) throw Dlna.Fault(701, "No media")
@@ -281,6 +288,7 @@ class AvTransport(
 
     private fun changed() {
         lastPublishedState = transportState()
+        lastPublishedSpeed = speedProtocol(snapshot.speed)
         onChanged()
     }
 
@@ -320,8 +328,29 @@ class AvTransport(
             }.getOrDefault(1f)
         }
 
-        fun speedProtocol(speed: Float): String = when (speed) {
-            0.5f -> "1/2"; 0.75f -> "3/4"; 1.25f -> "5/4"; 1.5f -> "3/2"; 2f -> "2"; else -> "1"
+        fun speedProtocol(speed: Float): String {
+            val clamped = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
+            val hundredths = (clamped * 100f).roundToInt()
+            return when (hundredths) {
+                50 -> "1/2"
+                75 -> "3/4"
+                100 -> "1"
+                125 -> "5/4"
+                150 -> "3/2"
+                175 -> "7/4"
+                200 -> "2"
+                else -> formatProtocolDecimal(hundredths)
+            }
+        }
+
+        private fun formatProtocolDecimal(hundredths: Int): String {
+            val whole = hundredths / 100
+            val frac = hundredths % 100
+            return when {
+                frac == 0 -> whole.toString()
+                frac % 10 == 0 -> "$whole.${frac / 10}"
+                else -> String.format(Locale.US, "%d.%02d", whole, frac)
+            }
         }
     }
 }

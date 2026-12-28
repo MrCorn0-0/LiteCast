@@ -175,6 +175,8 @@ public final class HttpServer implements AutoCloseable {
                         if (!arg.direction().equals("in") || args.containsKey(arg.name())) continue;
                         String fallback = Dlna.defaultArgument(arg.name());
                         if (fallback == null) throw new Dlna.Fault(402, "Invalid Args");
+                        // Keep an omitted Play Speed absent so resuming from a phone does not reset the TV's speed.
+                        if (name.equals("Play") && arg.name().equals("Speed")) continue;
                         args.put(arg.name(), fallback);
                     }
                     Map<String, String> response = controller.action(service, name, args);

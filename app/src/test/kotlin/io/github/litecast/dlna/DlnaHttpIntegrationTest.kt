@@ -118,6 +118,23 @@ class DlnaHttpIntegrationTest {
     }
 
     @Test
+    fun playWithoutSpeedElementDoesNotResetLocalPlaybackSpeed() {
+        val (set, _) = soap(
+            "SetAVTransportURI",
+            "<InstanceID>0</InstanceID><CurrentURI>http://cdn.example.com/movie.mp4</CurrentURI>",
+            null,
+        )
+        assertEquals(200, set)
+        av.onSnapshot(AvTransport.Snapshot(positionMs = 10_000, durationMs = 120_000, playWhenReady = false, ready = true, speed = 1.5f))
+        calls.clear()
+        val (play, _) = soap("Play", "<InstanceID>0</InstanceID>", null)
+        assertEquals(200, play)
+        assertEquals(listOf("playing:true"), calls)
+        val (_, info) = soap("GetTransportInfo", "<InstanceID>0</InstanceID>", null)
+        assertTrue(info.contains("<CurrentSpeed>3/2</CurrentSpeed>"))
+    }
+
+    @Test
     fun unknownActionsAndConflictsAreUpnpFaults() {
         val (status, body) = soap("Explode", "<InstanceID>0</InstanceID>", null)
         assertEquals(500, status)
