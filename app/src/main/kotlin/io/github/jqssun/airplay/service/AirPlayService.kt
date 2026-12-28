@@ -811,7 +811,10 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        if (_isTv) _holdWakeLockWhileCasting()
+        if (_isTv) {
+            _holdWakeLockWhileCasting()
+            _standByWhileScreenIsOff()
+        }
         dacpController = DacpController(this)
         dacpPlayer = DacpPlayer(
             mainLooper,
@@ -1017,6 +1020,52 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
 
     // LiteCast: always-on TV receiver; a permanent wake lock would keep the TV awake in standby
     private val _isTv by lazy { isTvDevice() }
+
+    private val _screenOn = MutableStateFlow(true)
+    private val _hdmiOn = MutableStateFlow(true)
+    private var _screenReceiver: BroadcastReceiver? = null
+    private var _standby = false
+
+    // LiteCast: phones should not find a TV that is off. The service itself stays, to hear it come back.
+    // A stick stays awake when only the television is switched off, but it sees HDMI disconnect.
+    private fun _standByWhileScreenIsOff() {
+        _screenOn.value = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        _screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_ON -> _screenOn.value = true
+                    Intent.ACTION_SCREEN_OFF -> _screenOn.value = false
+                    // Sticky, so the current state arrives at once. Built-in screens may never send it.
+                    AudioManager.ACTION_HDMI_AUDIO_PLUG ->
+                        _hdmiOn.value = intent.getIntExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, 1) != 0
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, _screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(AudioManager.ACTION_HDMI_AUDIO_PLUG)
+            // Only the system can send these. Not exported, Android 9 drops the sticky one: its replay has no sender.
+        }, ContextCompat.RECEIVER_EXPORTED)
+        lifecycleScope.launch {
+            // The receiver states are here too, so one that starts while the screen is off also stands by.
+            // HDMI also drops for a moment when the picture mode changes, so off has to last.
+            val tvOn = combine(_screenOn, _hdmiOn) { screen, hdmi -> screen && hdmi }
+                .distinctUntilChanged().debounce { on -> if (on) 0L else TV_OFF_DEBOUNCE_MS }
+            combine(tvOn, _serverState, _dlnaStatus) { on, _, _ -> on }.collect { on ->
+                // A cast nobody can see or hear is ended too; it would keep the stick awake.
+                if (!on && isReceiverActive) {
+                    _standby = true
+                    log("TV off: receiver standing by")
+                    _shutdown()
+                } else if (on && _standby) {
+                    _standby = false
+                    log("TV on: receiver back")
+                    if (prefs.getBoolean(LiteCast.PREF_RECEIVER_ENABLED, true)) _startServer(ensureServiceStarted = false)
+                }
+            }
+        }
+    }
 
     private fun _holdWakeLockWhileCasting() {
         lifecycleScope.launch {
@@ -1470,6 +1519,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
 
     fun stopServer() {
         prefs.edit().putBoolean(LiteCast.PREF_RECEIVER_ENABLED, false).apply()
+        _standby = false
         _shutdown()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         foregroundStarted = false
@@ -1751,6 +1801,10 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
             try { unregisterReceiver(it) } catch (_: Exception) {}
         }
         mediaReceiver = null
+        _screenReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        _screenReceiver = null
         volumeReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
         }
@@ -2810,9 +2864,20 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
         return builder.build()
     }
 
+    // LiteCast: a screensaver stays on top of whatever starts below it, so a cast has to end it like a key press.
+    @Suppress("DEPRECATION")
+    private fun _endScreensaver() {
+        if (!_isTv || !shouldLaunchOnConnect()) return
+        runCatching {
+            (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "airplay:show").acquire(1_000L)
+        }.onFailure { Log.w(TAG, "Could not end the screensaver", it) }
+    }
+
     private fun launchVisualSession() {
         _mainHandler.post {
             if (_lastPin == null && !currentCastMode().canReturn && _airPlayFailure.value == null) return@post
+            _endScreensaver()
             val now = SystemClock.elapsedRealtime()
             // LiteCast: a second singleTask launch pauses the player on some TVs.
             if (!shouldLaunchPlayerActivity(
@@ -2883,6 +2948,7 @@ open class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener
         private val EXPIRED_STATUS = setOf(401, 403, 404, 410)
 
         private const val AUDIO_CONFIG_DEBOUNCE_MS = 500L
+        private const val TV_OFF_DEBOUNCE_MS = 5_000L
         private const val SERVER_RESTART_DEBOUNCE_MS = 500L
         private const val MIRROR_GATE_DELAY_MS = 500L
         private const val MIRROR_GATE_FOREGROUND_DELAY_MS = 50L
