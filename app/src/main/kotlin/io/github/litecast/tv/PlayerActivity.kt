@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceView
@@ -71,9 +72,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -85,13 +89,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.R
+import io.github.jqssun.airplay.get
+import io.github.jqssun.airplay.observe
 import io.github.jqssun.airplay.service.CastMode as Mode
 import io.github.jqssun.airplay.service.Preparation
 import io.github.jqssun.airplay.renderer.MediaTrackItem
@@ -407,11 +416,15 @@ private fun VideoView(
     var lastSpeedChangeAt by remember { mutableLongStateOf(0L) }
     var speedHudUntil by remember { mutableLongStateOf(0L) }
     var trackMenuOpen by remember { mutableStateOf(false) }
+    var wasPlaying by remember { mutableStateOf(info.playing) }
     var suppressDownKeyUp by remember { mutableStateOf(false) }
     var suppressMenuKeyUp by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE) }
+    val showClock by remember(prefs) { prefs.observe { this[Prefs.SHOW_VIDEO_CLOCK] } }.collectAsState(prefs[Prefs.SHOW_VIDEO_CLOCK])
     val canChangeSpeed = !info.live && error == null
-    val hasControlMenu = canChangeSpeed || tracks.hasSelectableMenu
+    val hasControlMenu = true
     val displaySpeed = localSpeed ?: info.speed
 
     fun showOverlay(ms: Long = 4000) { overlayUntil = SystemClock.elapsedRealtime() + ms }
@@ -421,6 +434,14 @@ private fun VideoView(
         localSpeed = null
         speedHudUntil = 0L
         trackMenuOpen = false
+        wasPlaying = info.playing
+    }
+    LaunchedEffect(info.playing) {
+        if (!wasPlaying && info.playing && trackMenuOpen) {
+            trackMenuOpen = false
+            overlayUntil = 0L
+        }
+        wasPlaying = info.playing
     }
     LaunchedEffect(info.speed) {
         val pending = localSpeed
@@ -512,6 +533,23 @@ private fun VideoView(
                             }
                             true
                         }
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            svc.setVideoPlaying(true)
+                            trackMenuOpen = false
+                            overlayUntil = 0L
+                            true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            if (native.repeatCount == 0) {
+                                val nextPlaying = !info.playing
+                                svc.setVideoPlaying(nextPlaying)
+                                if (nextPlaying) {
+                                    trackMenuOpen = false
+                                    overlayUntil = 0L
+                                }
+                            }
+                            true
+                        }
                         KeyEvent.KEYCODE_MEDIA_STOP -> {
                             trackMenuOpen = false
                             svc.stopVideoPlayback()
@@ -585,6 +623,13 @@ private fun VideoView(
             CircularProgressIndicator(color = Tv.Accent, strokeWidth = 4.dp, modifier = Modifier.size(56.dp))
         }
 
+        if (showClock) {
+            VideoClockBadge(
+                text = rememberClockText(context),
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
+
         AnimatedVisibility(
             visible = !trackMenuOpen && error == null && now < speedHudUntil,
             enter = fadeIn(),
@@ -604,6 +649,7 @@ private fun VideoView(
                 hasTrackMenu = tracks.hasSelectableMenu,
                 canChangeSpeed = canChangeSpeed,
                 displaySpeed = displaySpeed,
+                reserveClockSpace = showClock,
             )
         }
 
@@ -620,6 +666,8 @@ private fun VideoView(
                 onDisableSubtitles = { svc.disableVideoSubtitles() },
                 speed = if (canChangeSpeed) displaySpeed else null,
                 onSelectSpeed = selectSpeed,
+                showClock = showClock,
+                onToggleClock = { Prefs.SHOW_VIDEO_CLOCK.write(prefs, !showClock) },
             )
         }
     }
@@ -664,6 +712,7 @@ internal fun VideoOverlay(
     hasTrackMenu: Boolean = false,
     canChangeSpeed: Boolean = false,
     displaySpeed: Float = info.speed,
+    reserveClockSpace: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize()) {
         // top: title
@@ -671,7 +720,7 @@ internal fun VideoOverlay(
             Modifier
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                .padding(horizontal = 48.dp, vertical = 32.dp)
+                .padding(start = 48.dp, top = 32.dp, end = if (reserveClockSpace) 112.dp else 48.dp, bottom = 32.dp)
                 .align(Alignment.TopCenter)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -790,9 +839,12 @@ internal fun TrackSelectionOverlay(
     onDisableSubtitles: () -> Unit,
     speed: Float? = null,
     onSelectSpeed: ((Float) -> Unit)? = null,
+    showClock: Boolean? = null,
+    onToggleClock: (() -> Unit)? = null,
 ) {
     val initialFocus = remember { FocusRequester() }
     val showSpeed = speed != null && onSelectSpeed != null
+    val hasClockToggle = showClock != null && onToggleClock != null
     val showAudio = tracks.audioTracks.isNotEmpty()
     val showSubtitles = tracks.subtitleTracks.isNotEmpty()
     val showTracks = showAudio || showSubtitles
@@ -800,6 +852,7 @@ internal fun TrackSelectionOverlay(
 
     val initialTarget = remember {
         (if (showSpeed) speedMenuTarget(speed ?: 1f) else null)
+            ?: (if (hasClockToggle && !showTracks) "clock" else null)
             ?: (if (tracks.audioTracks.size > 1) {
                 tracks.audioTracks.indexOfFirst { it.selected && it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
                     ?: tracks.audioTracks.indexOfFirst { it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
@@ -814,9 +867,10 @@ internal fun TrackSelectionOverlay(
     val titleRes = when {
         showSpeed && showTracks -> R.string.lc_speed_track_menu_title
         showSpeed -> R.string.lc_speed_menu_title
+        !showTracks && hasClockToggle -> R.string.lc_clock_menu_title
         else -> R.string.lc_track_menu_title
     }
-    val hintRes = if (showSpeed) R.string.lc_speed_menu_hint else R.string.lc_track_menu_hint
+    val hintRes = if (showSpeed || hasClockToggle) R.string.lc_speed_menu_hint else R.string.lc_track_menu_hint
 
     Box(
         Modifier
@@ -849,8 +903,19 @@ internal fun TrackSelectionOverlay(
                         initialTarget = initialTarget,
                         initialFocus = initialFocus,
                         onSelectSpeed = onSelectSpeed,
+                        showClock = showClock,
+                        onToggleClock = onToggleClock,
                     )
                     if (showTracks) Spacer(Modifier.height(18.dp))
+                } else if (showClock != null && onToggleClock != null) {
+                    ClockTogglePill(
+                        showClock = showClock,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (initialTarget == "clock") Modifier.focusRequester(initialFocus) else Modifier),
+                        onClick = onToggleClock,
+                    )
+                    if (showTracks) Spacer(Modifier.height(14.dp))
                 }
                 if (showTracks) {
                     Row(
@@ -928,6 +993,8 @@ private fun SpeedMenuSection(
     initialTarget: String?,
     initialFocus: FocusRequester,
     onSelectSpeed: (Float) -> Unit,
+    showClock: Boolean? = null,
+    onToggleClock: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -996,8 +1063,30 @@ private fun SpeedMenuSection(
                     .then(if (initialTarget == "speed:reset") Modifier.focusRequester(initialFocus) else Modifier),
                 onClick = { onSelectSpeed(1f) },
             )
+            if (showClock != null && onToggleClock != null) {
+                ClockTogglePill(
+                    showClock = showClock,
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleClock,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ClockTogglePill(
+    showClock: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    SpeedOptionPill(
+        label = stringResource(if (showClock) R.string.lc_clock_on else R.string.lc_clock_off),
+        selected = showClock,
+        enabled = true,
+        modifier = modifier.testTag("clock-toggle"),
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1153,6 +1242,45 @@ internal fun SpeedHudBadge(speed: Float) {
             style = Tv.Label.copy(color = Tv.TextPrimary, fontWeight = FontWeight.SemiBold),
         )
     }
+}
+
+@Composable
+private fun rememberClockText(context: Context): String {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            val waitMs = (60_000L - (nowMs % 60_000L)).coerceAtLeast(1_000L)
+            delay(waitMs)
+        }
+    }
+    val is24Hour = DateFormat.is24HourFormat(context)
+    return formatClockTime(nowMs, is24Hour)
+}
+
+@Composable
+internal fun VideoClockBadge(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.88f),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Medium,
+        style = Tv.Label.copy(
+            shadow = Shadow(
+                color = Color(0x99000000),
+                offset = Offset(0f, 1f),
+                blurRadius = 4f,
+            ),
+        ),
+        modifier = modifier
+            .padding(top = 34.dp, end = 48.dp)
+            .testTag("video-clock"),
+    )
+}
+
+internal fun formatClockTime(epochMs: Long, is24Hour: Boolean): String {
+    val pattern = if (is24Hour) "HH:mm" else "h:mm"
+    return SimpleDateFormat(pattern, Locale.US).format(Date(epochMs))
 }
 
 @Composable

@@ -89,6 +89,9 @@
     <string name="lc_speed_decrease">Decrease 0.05</string>
     <string name="lc_speed_increase">Increase 0.05</string>
     <string name="lc_speed_hud">Speed %1$s</string>
+    <string name="lc_clock_on">Clock: On</string>
+    <string name="lc_clock_off">Clock: Off</string>
+    <string name="lc_clock_menu_title">Playback</string>
     <string name="lc_track_menu_title">Audio &amp; subtitles</string>
     <string name="lc_track_menu_hint">↑↓ Choose · OK Select · Back to close</string>
     <string name="lc_track_audio">Audio</string>

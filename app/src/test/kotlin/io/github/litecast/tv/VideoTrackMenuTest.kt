@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.renderer.MediaTrackItem
 import io.github.jqssun.airplay.renderer.SubtitleCue
 import io.github.jqssun.airplay.renderer.VideoTracksState
@@ -145,5 +146,37 @@ class VideoTrackMenuTest {
         assertEquals(5, speedStepForKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD))
         assertNull(speedStepForKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         assertNull(speedStepForKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT))
+    }
+
+    @Test
+    fun clockToggleDefaultsOnAndWorksInMenuAndBadge() {
+        assertTrue(Prefs.SHOW_VIDEO_CLOCK.def)
+        var shown = true
+        compose.setContent {
+            LiteCastTheme {
+                VideoClockBadge(text = "22:13")
+                TrackSelectionOverlay(
+                    tracks = VideoTracksState(),
+                    onSelectAudio = {},
+                    onSelectSubtitle = {},
+                    onDisableSubtitles = {},
+                    speed = 1.0f,
+                    onSelectSpeed = {},
+                    showClock = shown,
+                    onToggleClock = { shown = !shown },
+                )
+            }
+        }
+        compose.onNodeWithTag("video-clock").assertIsDisplayed()
+        compose.onNodeWithText("时间：开").assertIsDisplayed()
+        compose.onNodeWithTag("clock-toggle").performClick()
+        assertEquals(false, shown)
+
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 22)
+            set(java.util.Calendar.MINUTE, 5)
+        }
+        assertEquals("22:05", formatClockTime(cal.timeInMillis, is24Hour = true))
+        assertEquals("10:05", formatClockTime(cal.timeInMillis, is24Hour = false))
     }
 }

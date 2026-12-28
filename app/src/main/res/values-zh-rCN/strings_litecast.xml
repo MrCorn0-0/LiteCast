@@ -88,6 +88,9 @@
     <string name="lc_speed_decrease">减速 0.05</string>
     <string name="lc_speed_increase">加速 0.05</string>
     <string name="lc_speed_hud">倍速 %1$s</string>
+    <string name="lc_clock_on">时间：开</string>
+    <string name="lc_clock_off">时间：关</string>
+    <string name="lc_clock_menu_title">播放设置</string>
     <string name="lc_track_menu_title">音轨与字幕</string>
     <string name="lc_track_menu_hint">↑↓ 选择 · OK 切换 · 返回关闭</string>
     <string name="lc_track_audio">音轨</string>
