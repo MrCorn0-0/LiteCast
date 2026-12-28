@@ -5,11 +5,13 @@
 
 package io.github.litecast.tv
 
+import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.jqssun.airplay.renderer.MediaTrackItem
@@ -91,5 +93,57 @@ class VideoTrackMenuTest {
             }
         }
         compose.onNodeWithText("测试中文字幕").assertIsDisplayed()
+    }
+
+    @Test
+    fun speedOnlyMenuSelectsPresetsFineTunesAndResets() {
+        var pickedSpeed: Float? = null
+        compose.setContent {
+            LiteCastTheme {
+                TrackSelectionOverlay(
+                    tracks = VideoTracksState(),
+                    onSelectAudio = {},
+                    onSelectSubtitle = {},
+                    onDisableSubtitles = {},
+                    speed = 1.0f,
+                    onSelectSpeed = { pickedSpeed = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("播放倍速").assertIsDisplayed()
+        compose.onNodeWithTag("speed-preset-1×").assertIsFocused()
+        compose.onNodeWithTag("speed-reset").assertIsNotEnabled()
+
+        compose.onNodeWithTag("speed-preset-1.75×").performClick()
+        assertEquals(1.75f, pickedSpeed)
+
+        compose.onNodeWithTag("speed-plus").performClick()
+        assertEquals(1.05f, pickedSpeed)
+
+        compose.onNodeWithTag("speed-minus").performClick()
+        assertEquals(0.95f, pickedSpeed)
+    }
+
+    @Test
+    fun playbackSpeedHelpersStepWithoutFloatDriftAndFormatCleanly() {
+        assertEquals(1.05f, stepPlaybackSpeed(1.0f, 5))
+        assertEquals(1.1f, stepPlaybackSpeed(1.05f, 5))
+        assertEquals(0.95f, stepPlaybackSpeed(1.0f, -5))
+        assertEquals(0.25f, stepPlaybackSpeed(0.25f, -5))
+        assertEquals(4.0f, stepPlaybackSpeed(4.0f, 5))
+        assertEquals("1×", formatSpeedLabel(1.0f))
+        assertEquals("1.1×", formatSpeedLabel(1.1f))
+        assertEquals("1.75×", formatSpeedLabel(1.75f))
+        assertEquals("1.00×", formatSpeedReadout(1.0f))
+        assertEquals("1.05×", formatSpeedReadout(1.05f))
+        assertEquals("preset:2", speedMenuTarget(1.0f))
+        assertEquals("speed:reset", speedMenuTarget(1.35f))
+        assertEquals(-5, speedStepForKeyCode(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+        assertEquals(-5, speedStepForKeyCode(KeyEvent.KEYCODE_MEDIA_REWIND))
+        assertEquals(5, speedStepForKeyCode(KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertEquals(5, speedStepForKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD))
+        assertNull(speedStepForKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertNull(speedStepForKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT))
     }
 }

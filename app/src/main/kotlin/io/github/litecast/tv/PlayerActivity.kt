@@ -46,9 +46,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,6 +85,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -397,24 +403,37 @@ private fun VideoView(
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var seekTarget by remember { mutableStateOf<Long?>(null) }
     var lastSeekAt by remember { mutableLongStateOf(0L) }
+    var localSpeed by remember { mutableStateOf<Float?>(null) }
+    var lastSpeedChangeAt by remember { mutableLongStateOf(0L) }
+    var speedHudUntil by remember { mutableLongStateOf(0L) }
     var trackMenuOpen by remember { mutableStateOf(false) }
     var suppressDownKeyUp by remember { mutableStateOf(false) }
     var suppressMenuKeyUp by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val canChangeSpeed = !info.live && error == null
+    val hasControlMenu = canChangeSpeed || tracks.hasSelectableMenu
+    val displaySpeed = localSpeed ?: info.speed
 
     fun showOverlay(ms: Long = 4000) { overlayUntil = SystemClock.elapsedRealtime() + ms }
     LaunchedEffect(sequence) {
         showOverlay(5000)
         seekTarget = null
+        localSpeed = null
+        speedHudUntil = 0L
         trackMenuOpen = false
     }
-    LaunchedEffect(tracks.hasSelectableMenu, error) {
-        if (!tracks.hasSelectableMenu || error != null) trackMenuOpen = false
+    LaunchedEffect(info.speed) {
+        val pending = localSpeed
+        if (pending != null && abs(info.speed - pending) < 0.001f) localSpeed = null
+    }
+    LaunchedEffect(hasControlMenu, error) {
+        if (!hasControlMenu || error != null) trackMenuOpen = false
     }
     LaunchedEffect(Unit) {
         while (true) {
             now = SystemClock.elapsedRealtime()
             if (seekTarget != null && now - lastSeekAt > 1200) seekTarget = null
+            if (localSpeed != null && now - lastSpeedChangeAt > 1200) localSpeed = null
             delay(200)
         }
     }
@@ -439,6 +458,19 @@ private fun VideoView(
         showOverlay()
     }
 
+    fun applySpeed(target: Float, showHud: Boolean = true) {
+        val clamped = clampPlaybackSpeed(target)
+        val t = SystemClock.elapsedRealtime()
+        localSpeed = clamped
+        lastSpeedChangeAt = t
+        if (showHud) speedHudUntil = t + 1800L
+        svc.setVideoSpeed(clamped)
+    }
+
+    fun adjustSpeed(deltaHundredths: Int, showHud: Boolean = true) {
+        applySpeed(stepPlaybackSpeed(displaySpeed, deltaHundredths), showHud = showHud)
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -461,6 +493,16 @@ private fun VideoView(
                     return@onPreviewKeyEvent false
                 }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val speedDelta = speedStepForKeyCode(native.keyCode)
+                if (speedDelta != null) {
+                    if (!canChangeSpeed) {
+                        showOverlay()
+                    } else {
+                        val tooSoon = native.repeatCount > 0 && SystemClock.elapsedRealtime() - lastSpeedChangeAt < 120
+                        if (!tooSoon) adjustSpeed(speedDelta, showHud = !trackMenuOpen)
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 if (trackMenuOpen) {
                     return@onPreviewKeyEvent when (native.keyCode) {
                         KeyEvent.KEYCODE_MENU -> {
@@ -480,9 +522,8 @@ private fun VideoView(
                     }
                 }
                 when (native.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                    KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        val forward = native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || native.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val forward = native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                         val held = native.eventTime - native.downTime
                         val tooSoon = native.repeatCount > 0 && SystemClock.elapsedRealtime() - lastSeekAt < 250
                         if (!info.seekable) showOverlay()
@@ -498,7 +539,7 @@ private fun VideoView(
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { svc.setVideoPlaying(false); showOverlay(); true }
                     KeyEvent.KEYCODE_MEDIA_STOP -> { svc.stopVideoPlayback(); onFinish(); true }
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
-                        if (tracks.hasSelectableMenu && error == null) {
+                        if (hasControlMenu && error == null) {
                             if (native.repeatCount == 0) {
                                 trackMenuOpen = true
                                 overlayUntil = 0L
@@ -544,6 +585,15 @@ private fun VideoView(
             CircularProgressIndicator(color = Tv.Accent, strokeWidth = 4.dp, modifier = Modifier.size(56.dp))
         }
 
+        AnimatedVisibility(
+            visible = !trackMenuOpen && error == null && now < speedHudUntil,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            SpeedHudBadge(displaySpeed)
+        }
+
         AnimatedVisibility(overlayVisible && error == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             VideoOverlay(
                 title = title,
@@ -552,15 +602,24 @@ private fun VideoView(
                 seekTarget = seekTarget,
                 quality = size?.let { (w, h) -> qualityLabel(w, h) },
                 hasTrackMenu = tracks.hasSelectableMenu,
+                canChangeSpeed = canChangeSpeed,
+                displaySpeed = displaySpeed,
             )
         }
 
         if (trackMenuOpen && error == null) {
+            val selectSpeed: ((Float) -> Unit)? = if (canChangeSpeed) {
+                { value -> applySpeed(value, showHud = false) }
+            } else {
+                null
+            }
             TrackSelectionOverlay(
                 tracks = tracks,
                 onSelectAudio = { svc.selectVideoAudioTrack(it.groupIndex, it.trackIndex) },
                 onSelectSubtitle = { svc.selectVideoSubtitleTrack(it.groupIndex, it.trackIndex) },
                 onDisableSubtitles = { svc.disableVideoSubtitles() },
+                speed = if (canChangeSpeed) displaySpeed else null,
+                onSelectSpeed = selectSpeed,
             )
         }
     }
@@ -603,6 +662,8 @@ internal fun VideoOverlay(
     seekTarget: Long?,
     quality: String? = null,
     hasTrackMenu: Boolean = false,
+    canChangeSpeed: Boolean = false,
+    displaySpeed: Float = info.speed,
 ) {
     Box(Modifier.fillMaxSize()) {
         // top: title
@@ -618,6 +679,10 @@ internal fun VideoOverlay(
                 if (quality != null) {
                     Spacer(Modifier.width(8.dp))
                     QualityChip(quality)
+                }
+                if (canChangeSpeed && abs(displaySpeed - 1f) > 0.001f) {
+                    Spacer(Modifier.width(8.dp))
+                    SpeedChip(formatSpeedLabel(displaySpeed))
                 }
                 Spacer(Modifier.width(14.dp))
                 Text(title.ifEmpty { " " }, style = Tv.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -654,11 +719,18 @@ internal fun VideoOverlay(
                 }
             }
             Spacer(Modifier.height(14.dp))
+            val menuLabelRes = when {
+                canChangeSpeed && hasTrackMenu -> R.string.lc_key_speed_tracks
+                canChangeSpeed -> R.string.lc_key_speed
+                hasTrackMenu -> R.string.lc_key_audio_subtitles
+                else -> null
+            }
             KeyHints(
                 listOfNotNull(
                     if (info.seekable) KEY_LEFT_RIGHT to stringResource(R.string.lc_key_seek) else null,
                     stringResource(R.string.lc_key_ok) to stringResource(R.string.lc_key_pause),
-                    if (hasTrackMenu) stringResource(R.string.lc_key_tracks_menu) to stringResource(R.string.lc_key_audio_subtitles) else null,
+                    menuLabelRes?.let { stringResource(R.string.lc_key_tracks_menu) to stringResource(it) },
+                    if (canChangeSpeed) stringResource(R.string.lc_key_prev_next) to stringResource(R.string.lc_key_speed_step) else null,
                     stringResource(R.string.lc_key_back) to stringResource(R.string.lc_key_exit),
                 )
             )
@@ -716,23 +788,35 @@ internal fun TrackSelectionOverlay(
     onSelectAudio: (MediaTrackItem) -> Unit,
     onSelectSubtitle: (MediaTrackItem) -> Unit,
     onDisableSubtitles: () -> Unit,
+    speed: Float? = null,
+    onSelectSpeed: ((Float) -> Unit)? = null,
 ) {
     val initialFocus = remember { FocusRequester() }
+    val showSpeed = speed != null && onSelectSpeed != null
     val showAudio = tracks.audioTracks.isNotEmpty()
     val showSubtitles = tracks.subtitleTracks.isNotEmpty()
+    val showTracks = showAudio || showSubtitles
     val unsupportedTag = stringResource(R.string.lc_track_unsupported)
 
     val initialTarget = remember {
-        (if (tracks.audioTracks.size > 1) {
-            tracks.audioTracks.indexOfFirst { it.selected && it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
-                ?: tracks.audioTracks.indexOfFirst { it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
-        } else null)
+        (if (showSpeed) speedMenuTarget(speed ?: 1f) else null)
+            ?: (if (tracks.audioTracks.size > 1) {
+                tracks.audioTracks.indexOfFirst { it.selected && it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
+                    ?: tracks.audioTracks.indexOfFirst { it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
+            } else null)
             ?: (if (showSubtitles) {
                 tracks.subtitleTracks.indexOfFirst { it.selected && it.supported }.takeIf { it >= 0 }?.let { "sub:$it" }
                     ?: "sub:off"
             } else null)
             ?: tracks.audioTracks.indexOfFirst { it.supported }.takeIf { it >= 0 }?.let { "audio:$it" }
     }
+
+    val titleRes = when {
+        showSpeed && showTracks -> R.string.lc_speed_track_menu_title
+        showSpeed -> R.string.lc_speed_menu_title
+        else -> R.string.lc_track_menu_title
+    }
+    val hintRes = if (showSpeed) R.string.lc_speed_menu_hint else R.string.lc_track_menu_hint
 
     Box(
         Modifier
@@ -746,77 +830,85 @@ internal fun TrackSelectionOverlay(
             Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxWidth()
-                .heightIn(max = 390.dp)
+                .heightIn(max = if (showSpeed && showTracks) 440.dp else 390.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xF2151A22))
                 .border(1.dp, Tv.Stroke, RoundedCornerShape(22.dp))
                 .padding(horizontal = 28.dp, vertical = 22.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.lc_track_menu_title), style = Tv.Title, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.lc_track_menu_hint), style = Tv.Caption)
+                Text(stringResource(titleRes), style = Tv.Title, modifier = Modifier.weight(1f))
+                Text(stringResource(hintRes), style = Tv.Caption)
             }
             Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                if (showAudio) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.lc_track_audio), style = Tv.Caption.copy(color = Tv.Accent))
-                        Spacer(Modifier.height(8.dp))
-                        Column(
-                            Modifier.verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            tracks.audioTracks.forEachIndexed { idx, item ->
-                                val detailText = if (item.supported) {
-                                    item.detail
-                                } else {
-                                    listOf(item.detail, unsupportedTag).filter { it.isNotEmpty() }.joinToString(" · ")
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (speed != null && onSelectSpeed != null) {
+                    val currentSpeed = clampPlaybackSpeed(speed)
+                    SpeedMenuSection(
+                        speed = currentSpeed,
+                        initialTarget = initialTarget,
+                        initialFocus = initialFocus,
+                        onSelectSpeed = onSelectSpeed,
+                    )
+                    if (showTracks) Spacer(Modifier.height(18.dp))
+                }
+                if (showTracks) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        if (showAudio) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.lc_track_audio), style = Tv.Caption.copy(color = Tv.Accent))
+                                Spacer(Modifier.height(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    tracks.audioTracks.forEachIndexed { idx, item ->
+                                        val detailText = if (item.supported) {
+                                            item.detail
+                                        } else {
+                                            listOf(item.detail, unsupportedTag).filter { it.isNotEmpty() }.joinToString(" · ")
+                                        }
+                                        TrackOptionRow(
+                                            label = item.label,
+                                            detail = detailText,
+                                            selected = item.selected,
+                                            enabled = item.supported,
+                                            modifier = if (initialTarget == "audio:$idx") Modifier.focusRequester(initialFocus) else Modifier,
+                                            onClick = { onSelectAudio(item) },
+                                        )
+                                    }
                                 }
-                                TrackOptionRow(
-                                    label = item.label,
-                                    detail = detailText,
-                                    selected = item.selected,
-                                    enabled = item.supported,
-                                    modifier = if (initialTarget == "audio:$idx") Modifier.focusRequester(initialFocus) else Modifier,
-                                    onClick = { onSelectAudio(item) },
-                                )
                             }
                         }
-                    }
-                }
-                if (showSubtitles) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.lc_track_subtitles), style = Tv.Caption.copy(color = Tv.Accent))
-                        Spacer(Modifier.height(8.dp))
-                        Column(
-                            Modifier.verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            TrackOptionRow(
-                                label = stringResource(R.string.lc_track_subtitle_off),
-                                detail = "",
-                                selected = tracks.isSubtitleOffSelected,
-                                enabled = true,
-                                modifier = if (initialTarget == "sub:off") Modifier.focusRequester(initialFocus) else Modifier,
-                                onClick = onDisableSubtitles,
-                            )
-                            tracks.subtitleTracks.forEachIndexed { idx, item ->
-                                val detailText = if (item.supported) {
-                                    item.detail
-                                } else {
-                                    listOf(item.detail, unsupportedTag).filter { it.isNotEmpty() }.joinToString(" · ")
+                        if (showSubtitles) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.lc_track_subtitles), style = Tv.Caption.copy(color = Tv.Accent))
+                                Spacer(Modifier.height(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TrackOptionRow(
+                                        label = stringResource(R.string.lc_track_subtitle_off),
+                                        detail = "",
+                                        selected = tracks.isSubtitleOffSelected,
+                                        enabled = true,
+                                        modifier = if (initialTarget == "sub:off") Modifier.focusRequester(initialFocus) else Modifier,
+                                        onClick = onDisableSubtitles,
+                                    )
+                                    tracks.subtitleTracks.forEachIndexed { idx, item ->
+                                        val detailText = if (item.supported) {
+                                            item.detail
+                                        } else {
+                                            listOf(item.detail, unsupportedTag).filter { it.isNotEmpty() }.joinToString(" · ")
+                                        }
+                                        TrackOptionRow(
+                                            label = item.label,
+                                            detail = detailText,
+                                            selected = !tracks.subtitlesDisabled && item.selected,
+                                            enabled = item.supported,
+                                            modifier = if (initialTarget == "sub:$idx") Modifier.focusRequester(initialFocus) else Modifier,
+                                            onClick = { onSelectSubtitle(item) },
+                                        )
+                                    }
                                 }
-                                TrackOptionRow(
-                                    label = item.label,
-                                    detail = detailText,
-                                    selected = !tracks.subtitlesDisabled && item.selected,
-                                    enabled = item.supported,
-                                    modifier = if (initialTarget == "sub:$idx") Modifier.focusRequester(initialFocus) else Modifier,
-                                    onClick = { onSelectSubtitle(item) },
-                                )
                             }
                         }
                     }
@@ -827,6 +919,141 @@ internal fun TrackSelectionOverlay(
 
     LaunchedEffect(Unit) {
         if (initialTarget != null) runCatching { initialFocus.requestFocus() }
+    }
+}
+
+@Composable
+private fun SpeedMenuSection(
+    speed: Float,
+    initialTarget: String?,
+    initialFocus: FocusRequester,
+    onSelectSpeed: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.lc_speed_section), style = Tv.Caption.copy(color = Tv.Accent))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = formatSpeedReadout(speed),
+                style = Tv.Label.copy(color = Tv.TextPrimary, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.testTag("speed-readout"),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PLAYBACK_SPEED_PRESETS.forEachIndexed { idx, preset ->
+                val selected = abs(speed - preset) < 0.001f
+                SpeedOptionPill(
+                    label = formatSpeedLabel(preset),
+                    selected = selected,
+                    enabled = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("speed-preset-${formatSpeedLabel(preset)}")
+                        .then(if (initialTarget == "preset:$idx") Modifier.focusRequester(initialFocus) else Modifier),
+                    onClick = { onSelectSpeed(preset) },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val canDecrease = speed > MIN_PLAYBACK_SPEED + 0.001f
+            val canIncrease = speed < MAX_PLAYBACK_SPEED - 0.001f
+            val isDefault = abs(speed - 1f) < 0.001f
+            SpeedOptionPill(
+                label = "−0.05",
+                icon = Icons.Rounded.Remove,
+                selected = false,
+                enabled = canDecrease,
+                contentDescription = stringResource(R.string.lc_speed_decrease),
+                modifier = Modifier.weight(1f).testTag("speed-minus"),
+                onClick = { onSelectSpeed(stepPlaybackSpeed(speed, -PLAYBACK_SPEED_STEP_HUNDREDTHS)) },
+            )
+            SpeedOptionPill(
+                label = "+0.05",
+                icon = Icons.Rounded.Add,
+                selected = false,
+                enabled = canIncrease,
+                contentDescription = stringResource(R.string.lc_speed_increase),
+                modifier = Modifier.weight(1f).testTag("speed-plus"),
+                onClick = { onSelectSpeed(stepPlaybackSpeed(speed, PLAYBACK_SPEED_STEP_HUNDREDTHS)) },
+            )
+            SpeedOptionPill(
+                label = stringResource(R.string.lc_speed_reset),
+                icon = Icons.Rounded.Refresh,
+                selected = isDefault,
+                enabled = !isDefault,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("speed-reset")
+                    .then(if (initialTarget == "speed:reset") Modifier.focusRequester(initialFocus) else Modifier),
+                onClick = { onSelectSpeed(1f) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedOptionPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    contentDescription: String? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        when {
+            !enabled -> Color(0x0DFFFFFF)
+            focused -> Tv.SurfaceRaised
+            selected -> Tv.AccentSoft
+            else -> Color(0x14FFFFFF)
+        },
+        label = "speedPillBg",
+    )
+    val fg = when {
+        !enabled -> Tv.TextTertiary
+        selected -> Tv.Accent
+        else -> Tv.TextPrimary
+    }
+    Row(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(
+                width = if (enabled && focused) 1.5.dp else 1.dp,
+                color = when {
+                    enabled && focused -> Tv.Accent
+                    selected -> Tv.Accent.copy(alpha = 0.5f)
+                    else -> Color.Transparent
+                },
+                shape = RoundedCornerShape(12.dp),
+            )
+            .tvClickable(onClick = onClick, enabled = enabled) { focused = it }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = contentDescription, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = label,
+            style = Tv.Label.copy(color = fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -901,6 +1128,31 @@ private fun QualityChip(text: String) {
     Box(
         Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x26FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp)
     ) { Text(text, style = Tv.Caption.copy(color = Tv.TextPrimary, fontWeight = FontWeight.SemiBold)) }
+}
+
+@Composable
+private fun SpeedChip(text: String) {
+    Box(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Tv.AccentSoft).padding(horizontal = 10.dp, vertical = 4.dp)
+    ) { Text(text, style = Tv.Caption.copy(color = Tv.Accent, fontWeight = FontWeight.SemiBold)) }
+}
+
+@Composable
+internal fun SpeedHudBadge(speed: Float) {
+    Box(
+        Modifier
+            .padding(top = 32.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Tv.Scrim)
+            .border(1.dp, Tv.Stroke, RoundedCornerShape(50))
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .testTag("speed-hud"),
+    ) {
+        Text(
+            text = stringResource(R.string.lc_speed_hud, formatSpeedReadout(speed)),
+            style = Tv.Label.copy(color = Tv.TextPrimary, fontWeight = FontWeight.SemiBold),
+        )
+    }
 }
 
 @Composable
@@ -1014,6 +1266,52 @@ internal fun Waiting(text: String) {
         Spacer(Modifier.height(20.dp))
         Text(text, style = Tv.Body)
     }
+}
+
+internal const val MIN_PLAYBACK_SPEED = 0.25f
+internal const val MAX_PLAYBACK_SPEED = 4.0f
+internal const val PLAYBACK_SPEED_STEP_HUNDREDTHS = 5
+internal val PLAYBACK_SPEED_PRESETS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+internal fun speedStepForKeyCode(keyCode: Int): Int? = when (keyCode) {
+    KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> -PLAYBACK_SPEED_STEP_HUNDREDTHS
+    KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> PLAYBACK_SPEED_STEP_HUNDREDTHS
+    else -> null
+}
+
+internal fun clampPlaybackSpeed(speed: Float): Float {
+    if (!speed.isFinite()) return 1.0f
+    val hundredths = (speed * 100f).roundToInt()
+        .coerceIn((MIN_PLAYBACK_SPEED * 100f).roundToInt(), (MAX_PLAYBACK_SPEED * 100f).roundToInt())
+    return hundredths / 100f
+}
+
+internal fun stepPlaybackSpeed(speed: Float, deltaHundredths: Int): Float {
+    val current = if (speed.isFinite()) (speed * 100f).roundToInt() else 100
+    val minH = (MIN_PLAYBACK_SPEED * 100f).roundToInt()
+    val maxH = (MAX_PLAYBACK_SPEED * 100f).roundToInt()
+    return (current + deltaHundredths).coerceIn(minH, maxH) / 100f
+}
+
+internal fun formatSpeedLabel(speed: Float): String {
+    val h = (clampPlaybackSpeed(speed) * 100f).roundToInt()
+    val whole = h / 100
+    val frac = h % 100
+    return when {
+        frac == 0 -> "${whole}×"
+        frac % 10 == 0 -> "$whole.${frac / 10}×"
+        else -> String.format(Locale.US, "%d.%02d×", whole, frac)
+    }
+}
+
+internal fun formatSpeedReadout(speed: Float): String {
+    val h = (clampPlaybackSpeed(speed) * 100f).roundToInt()
+    return String.format(Locale.US, "%d.%02d×", h / 100, h % 100)
+}
+
+internal fun speedMenuTarget(speed: Float): String {
+    val presetIdx = PLAYBACK_SPEED_PRESETS.indexOfFirst { abs(it - speed) < 0.001f }
+    return if (presetIdx >= 0) "preset:$presetIdx" else "speed:reset"
 }
 
 internal fun formatTime(ms: Long): String {
