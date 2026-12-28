@@ -91,7 +91,7 @@ internal fun AirPlayMusic(svc: AirPlayService, onBack: () -> Unit) {
     val delaySound by remember(prefs) { prefs.observe { this[Prefs.SYNC_MUSIC] } }.collectAsState(prefs[Prefs.SYNC_MUSIC])
     MusicKeys { open, close ->
         MusicWithLyrics(track, position, duration, playing, stringResource(R.string.lc_player_music, name), false, onBack,
-            clock = LyricClock(heard) { heard.at(SystemClock.elapsedRealtime()) })
+            clock = LyricClock(heard) { heard.at(SystemClock.elapsedRealtime()) + LYRIC_LEAD_MS })
         if (open) MusicControls(playing, onlineLyrics, delaySound,
             onPrevious = { svc.dacpController?.prevItem() },
             onPlayPause = svc::togglePlayPause,
@@ -188,6 +188,9 @@ private fun MusicWithLyrics(track: TrackInfo, position: Long, duration: Long, pl
     MusicContent(song, position, duration, playing, source, dlna, lines, onBack, clock, carLine = line[0])
 }
 
+/** Makes up for the scroll to the next line and the slack in [HeardAt.follow], so a line is in place when it is sung. */
+private const val LYRIC_LEAD_MS = 200L
+
 /** A position and when it was measured. It then just runs on; only a real jump, such as a seek, replaces it. */
 internal data class HeardAt(val positionMs: Long, val sinceMs: Long) {
     fun at(nowMs: Long) = positionMs + nowMs - sinceMs
@@ -206,8 +209,8 @@ internal fun rememberActiveLyric(lines: List<LyricLine>, playing: Boolean, clock
             val now = clock.now()
             value = activeLyric(lines, now)
             if (!playing) break
-            // Checked again within a second in case the clock was held up meanwhile.
-            delay((untilNextLyric(lines, now) ?: break).coerceIn(1L, 1000L))
+            // Checked again within a second, also after the last cue, in case the song starts over.
+            delay((untilNextLyric(lines, now) ?: 1000L).coerceIn(1L, 1000L))
         }
     }
     return active
