@@ -272,7 +272,9 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     // local speed toggle: unlike setRate it must not resume a paused player
     fun setSpeed(speed: Float) = mainHandler.post {
-        player?.playbackParameters = PlaybackParameters(speed.coerceAtLeast(0.1f))
+        val p = player ?: return@post
+        p.playbackParameters = PlaybackParameters(speed.coerceAtLeast(0.1f))
+        _reportPlaybackInfo()
     }
 
     // linear, unity unless sender volume isn't synced to receiver
